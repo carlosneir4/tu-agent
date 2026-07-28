@@ -63,6 +63,7 @@ func init() {
 	memorySearchCmd.Flags().IntVar(&memSearchLimit, "limit", 20, "max results (0 = all)")
 	memorySearchCmd.Flags().BoolVar(&memShowIDs, "ids", false, "show the observation ID (needed for link/relate/delete)")
 	memoryCmd.AddCommand(memorySearchCmd)
+	memoryCmd.AddCommand(memoryShowCmd)
 	memoryLinkCmd.Flags().StringVar(&memLinkFrom, "from", "", "source id (observation ID or graph node ID)")
 	memoryLinkCmd.Flags().StringVar(&memLinkTo, "to", "", "target id (observation ID or graph node ID)")
 	memoryLinkCmd.Flags().StringVar(&memLinkType, "type", "related", "relation type: related|supersedes|documents|conflicts_with")

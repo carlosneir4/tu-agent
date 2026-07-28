@@ -705,6 +705,26 @@ func (s *Store) ObservationsByID(ids []string) ([]Observation, error) {
 	return collectRows(rows)
 }
 
+// ByTopicKey returns every non-deleted observation carrying topicKey, across
+// all scopes and projects. Unlike Rescope/Retopic/Delete — which address one
+// exact (topicKey, scope, project) row — this is the lookup a reader has: the
+// topic key is the only address printed on a search or list line, so a caller
+// wanting the full note has nothing else to supply. The same key may legitimately
+// exist in both the project and personal scopes, hence a slice rather than a
+// single row; results are ordered by scope then project so output is stable.
+func (s *Store) ByTopicKey(topicKey string) ([]Observation, error) {
+	if topicKey == "" {
+		return nil, fmt.Errorf("memory.Store.ByTopicKey: topic key is required")
+	}
+	rows, err := s.db.Query(`SELECT `+obsColumns+` FROM observations
+		WHERE topic_key = ? AND deleted_at IS NULL
+		ORDER BY scope, project`, topicKey)
+	if err != nil {
+		return nil, fmt.Errorf("memory.Store.ByTopicKey: %w", err)
+	}
+	return collectRows(rows)
+}
+
 // Rescope changes the scope of the non-deleted observation keyed by
 // (topicKey, fromScope, project) to toScope, recomputing its sync_id and bumping
 // updated_at. id, revision, content, and relations are preserved (this is an

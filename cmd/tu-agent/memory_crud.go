@@ -92,6 +92,46 @@ var memorySearchCmd = &cobra.Command{
 	},
 }
 
+// memoryShowCmd prints the FULL body of a note addressed by topic key. It exists
+// because search/list deliberately print a one-line preview (firstLine at 80
+// chars): without this, a reader holding a topic key had no CLI path to the rest
+// of the note and would fall back to opening memory.db by hand.
+//
+// Rendering goes through formatObservations — the same helper the mem_search and
+// mem_show MCP handlers use — so the CLI and the MCP surface emit byte-identical
+// bodies for the same note.
+var memoryShowCmd = &cobra.Command{
+	Use:   "show <topic-key>",
+	Short: "Print the full body of an observation by topic key",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return withMemStore(repoRoot(), func(s *memory.Store) error {
+			obs, err := showObservations(s, args[0])
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), formatObservations(obs, recallStale(s, obs)))
+			return nil
+		})
+	},
+}
+
+// showObservations resolves a topic key to its non-deleted observations, or
+// returns an error naming the key when nothing matches. It is the single lookup
+// path behind both `memory show` and the mem_show MCP tool, so a miss reads the
+// same on either surface. A miss is an error, not empty output: silent emptiness
+// is what pushes a caller to go poking at the database file directly.
+func showObservations(s *memory.Store, topicKey string) ([]memory.Observation, error) {
+	obs, err := s.ByTopicKey(topicKey)
+	if err != nil {
+		return nil, err
+	}
+	if len(obs) == 0 {
+		return nil, fmt.Errorf("no observation with topic key %q — list candidates with `tu-agent memory search %s`", topicKey, topicKey)
+	}
+	return obs, nil
+}
+
 // printObservationLine writes one observation as a single summary line. The hex
 // ID is shown only when showID is set (it is noise for browsing but needed to
 // copy into link/relate/delete). The type sits in a fixed-width column so the
