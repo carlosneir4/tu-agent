@@ -89,13 +89,13 @@
       "Bash(go fmt*)",
       "Bash(go run*)",
       "Bash(gofmt *)",
-      "Bash(golangci-lint run*)"
-    ],
-    "ask": [
-      "Bash(git add *)",
-      "Bash(git commit *)",
+      "Bash(golangci-lint run*)",
       "Bash(git branch *)",
       "Bash(git checkout *)",
+      "Bash(git add *)"
+    ],
+    "ask": [
+      "Bash(git commit *)",
       "Bash(git push *)",
       "Bash(gh pr *)",
       "Bash(gh release *)",

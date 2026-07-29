@@ -139,6 +139,11 @@ type memSearchMCPInput struct {
 	Limit int    `json:"limit,omitempty" jsonschema:"max results (default 20; raise for more)"`
 }
 
+// memShowMCPInput holds the parameters for the mem_show tool.
+type memShowMCPInput struct {
+	Topic string `json:"topic" jsonschema:"topic key of the observation to print in full, e.g. decision/auth-rewrite"`
+}
+
 // memRecentMCPInput holds the parameters for the mem_recent tool.
 type memRecentMCPInput struct {
 	N int `json:"n" jsonschema:"number of recent observations (default 5)"`
@@ -330,6 +335,30 @@ func handleMemSearch(_ context.Context, _ *mcp.CallToolRequest, in memSearchMCPI
 	})
 	if err != nil {
 		recordMemSearch(time.Since(start), false, 0, false)
+		return nil, queryOutput{}, err
+	}
+	return nil, out, nil
+}
+
+// handleMemShow returns one note in full, addressed by topic key. mem_search
+// already returns full bodies, but only for notes a keyword query happens to
+// surface; this is the direct lookup for a key the caller already holds. It
+// shares showObservations with the `memory show` CLI subcommand, so both
+// surfaces resolve and miss identically.
+func handleMemShow(_ context.Context, _ *mcp.CallToolRequest, in memShowMCPInput) (*mcp.CallToolResult, queryOutput, error) {
+	if in.Topic == "" {
+		return nil, queryOutput{}, fmt.Errorf("mem_show: topic is required")
+	}
+	var out queryOutput
+	err := withMemStore(repoRoot(), func(s *memory.Store) error {
+		obs, err := showObservations(s, in.Topic)
+		if err != nil {
+			return err
+		}
+		out = queryOutput{Result: formatObservations(obs, recallStale(s, obs))}
+		return nil
+	})
+	if err != nil {
 		return nil, queryOutput{}, err
 	}
 	return nil, out, nil
@@ -990,6 +1019,11 @@ func buildMCPServer() (*mcp.Server, []string) {
 		Name:        "mem_search",
 		Description: "Search project memory for observations matching a keyword query.",
 	}, handleMemSearch)
+
+	addTool(srv, &names, &mcp.Tool{
+		Name:        "mem_show",
+		Description: "Print one observation in full, addressed by its exact topic key (e.g. decision/auth-rewrite). Use after mem_search or mem_recent hands you a topic key and you need the complete note.",
+	}, handleMemShow)
 
 	addTool(srv, &names, &mcp.Tool{
 		Name:        "mem_recent",

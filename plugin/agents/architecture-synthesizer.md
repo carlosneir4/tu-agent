@@ -118,6 +118,9 @@ Upsert this exact block into the repo-root `CLAUDE.md`:
 
 ## MEMORY
 - Session start → `mem_recent`; before non-trivial work → `mem_search <area>`.
+- Full note behind a topic key → `mem_show <topic-key>` (CLI: `tu-agent memory
+  show <topic-key>`); search/list print only a one-line preview. NEVER open
+  memory.db directly.
 - Decision made / bug-pattern hit / non-trivial work finished → `mem_save`
   (`decision/...`, `bug-pattern/...` topics; the durable "why", not session chatter).
 - A gotcha is its OWN note (`type: gotcha`, one trap per note) — never a section

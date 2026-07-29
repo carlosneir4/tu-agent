@@ -42,6 +42,9 @@ const knowledgeBody = knowledgeOpen + "\n" +
 	"\n" +
 	"## MEMORY\n" +
 	"- Session start → `mem_recent`; before non-trivial work → `mem_search <area>`.\n" +
+	"- Full note behind a topic key → `mem_show <topic-key>` (CLI: `tu-agent memory\n" +
+	"  show <topic-key>`); search/list print only a one-line preview. NEVER open\n" +
+	"  memory.db directly.\n" +
 	"- Decision made / bug-pattern hit / non-trivial work finished → `mem_save`\n" +
 	"  (`decision/...`, `bug-pattern/...` topics; the durable \"why\", not session chatter).\n" +
 	"- A gotcha is its OWN note (`type: gotcha`, one trap per note) — never a section\n" +
