@@ -45,6 +45,27 @@ func (s *Store) Relate(fromID, toID, relType string) (Relation, error) {
 	return rel, nil
 }
 
+// relateTx inserts a typed relation via db (typically a *sql.Tx, using the
+// execer precedent shared with insertTx/findByKeyTx), reusing Relate's
+// house edge shape and upsert semantics — re-relating the same
+// (from,to,type) is a no-op — but taking a caller-supplied timestamp instead
+// of calling time.Now() itself, and skipping Relate's relType/id validation
+// (callers pass an already-known-valid type, e.g. applySupersedesTx's fixed
+// "supersedes"), so it composes into a larger transaction instead of
+// committing on its own.
+func relateTx(db execer, fromID, toID, relType string, now time.Time) error {
+	id, err := newID()
+	if err != nil {
+		return fmt.Errorf("memory.relateTx: %w", err)
+	}
+	if _, err := db.Exec(`INSERT INTO memory_relations(id, from_id, to_id, relation_type, created_at)
+		VALUES(?,?,?,?,?) ON CONFLICT(from_id, to_id, relation_type) DO NOTHING`,
+		id, fromID, toID, relType, now.Format(timeFormat)); err != nil {
+		return fmt.Errorf("memory.relateTx: %w", err)
+	}
+	return nil
+}
+
 // RelationsTo returns relations whose to_id is in ids.
 func (s *Store) RelationsTo(ids []string) ([]Relation, error) { return s.relationsBy("to_id", ids) }
 

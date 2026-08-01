@@ -56,7 +56,12 @@ func ApplyPlanWithOptions(store *memory.Store, plan Plan, clusters []crystallize
 		byLabel[c.Label] = c
 	}
 
-	obs, err := store.List()
+	// ListIncludeArchived, not List: byTopic backs the destination-collision
+	// pre-flight below, which must see an ARCHIVED record occupying the rename
+	// target too — archive-demote is reversible and must not be mistaken for
+	// "topic is free" (that would let the provenance Upsert commit before the
+	// collision is caught, breaking the atomicity this pre-flight exists for).
+	obs, err := store.ListIncludeArchived()
 	if err != nil {
 		return ApplyResult{}, fmt.Errorf("reconcile.ApplyPlanWithOptions: %w", err)
 	}
@@ -108,11 +113,12 @@ func ApplyPlanWithOptions(store *memory.Store, plan Plan, clusters []crystallize
 			if newDir := filepath.Join(skillsDir, opts.Name); dirExists(newDir) {
 				return ApplyResult{}, fmt.Errorf("reconcile.ApplyPlanWithOptions: destination folder %s already exists", newDir)
 			}
-			// A live (non-deleted) record already occupying skill/<Name> would be
-			// clobbered by Retopic. Reject here — before the provenance Upsert — so
-			// the op aborts atomically, leaving both records untouched. byTopic is
-			// built from store.List(), which excludes deleted rows, matching
-			// Store.Retopic's own collision semantics.
+			// A non-deleted record already occupying skill/<Name> — live OR
+			// archived — would be clobbered by Retopic. Reject here — before the
+			// provenance Upsert — so the op aborts atomically, leaving both
+			// records untouched. byTopic is built from store.ListIncludeArchived(),
+			// which excludes only deleted rows, matching Store.Retopic's own
+			// collision semantics (findByKeyTx filters deleted_at only).
 			if _, taken := byTopic["skill/"+opts.Name]; taken {
 				return ApplyResult{}, fmt.Errorf("reconcile.ApplyPlanWithOptions: destination skill/%s already exists", opts.Name)
 			}
@@ -221,14 +227,15 @@ func resolveTarget(opts ApplyOptions, orphan OrphanPlan, byLabel map[string]crys
 }
 
 // reconcileFolders enforces the D8 folder/record invariant under skillsDir: a
-// crystallize-MARKED folder whose skill name maps to no live record is a
-// removal candidate; a marked folder backed by a live record is kept; a
-// hand-written folder (no marker) is always left untouched. It runs
-// independently of the orphan loop. When prune is false it is a dry-run: every
-// candidate is reported in the second return (wouldRemove) and zero
-// os.RemoveAll calls are made. When prune is true, candidates are actually
-// removed and reported in the first return (removed) instead. Both slices are
-// bare folder names, in scan order.
+// crystallize-MARKED folder whose skill name maps to no record at all (live
+// or archived) is a removal candidate; a marked folder backed by a record —
+// archived counts, since archive-demote must never destroy the folder too —
+// is kept; a hand-written folder (no marker) is always left untouched. It
+// runs independently of the orphan loop. When prune is false it is a
+// dry-run: every candidate is reported in the second return (wouldRemove) and
+// zero os.RemoveAll calls are made. When prune is true, candidates are
+// actually removed and reported in the first return (removed) instead. Both
+// slices are bare folder names, in scan order.
 func reconcileFolders(store *memory.Store, skillsDir string, prune bool) (removed, wouldRemove []string, err error) {
 	folders, err := scanFolders(skillsDir)
 	if err != nil {
@@ -237,7 +244,10 @@ func reconcileFolders(store *memory.Store, skillsDir string, prune bool) (remove
 	if len(folders) == 0 {
 		return nil, nil, nil
 	}
-	obs, err := store.List()
+	// ListIncludeArchived, not List: an archived (not deleted) skill record must
+	// still count as "occupied" here, or its folder reads as orphaned and
+	// --prune-folders deletes something archive-demote promised to keep.
+	obs, err := store.ListIncludeArchived()
 	if err != nil {
 		return nil, nil, fmt.Errorf("reconcile.reconcileFolders: %w", err)
 	}

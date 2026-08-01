@@ -337,7 +337,12 @@ Repeat up to 3 times:
 8. The feature passed. If `tdd.archive` is enabled (default on), run the scribe
    stage (dispatch `general-purpose` with `"$TU" tdd prompt scribe --base "$BASE"`)
    to `mem_save` a `decision/<feature>` note. Call
-   `"$TU" tdd state mark <slug> pass --base "$BASE"`.
+   `"$TU" tdd state mark <slug> pass --base "$BASE"`. When the note
+   supersedes an earlier one, pass `supersedes: [topic, ...]` to `mem_save`
+   instead of naming it in prose — one call links the notes, archives the
+   prior one when you authored it (a teammate's victim gets the supersedes
+   link only and surfaces in memory doctor for their confirmation), and
+   bumps the revision.
 
 If the budget is exhausted for a feature, call
 `"$TU" tdd state mark <slug> blocked --base "$BASE"` and stop the entire run
