@@ -42,10 +42,14 @@ single canonical record shared via the memory chunk.
    calling `mem_relate` with `type="conflicts_with"` between the two notes' ids.
    NEVER delete or edit a note — resolution (delete, rescope, or marking one
    `supersedes` the other) is the user's. If the notes genuinely conflict, say
-   so in the generated skill rather than silently picking a side.
+   so in the generated skill rather than silently picking a side. If the
+   user opts to mark supersession, do it by passing the prior note's topic
+   to `mem_save`'s `supersedes` parameter on the surviving note — not a
+   "SUPERSEDES X" phrase in its text.
 6. **Generate the SKILL.md body.** Write ONE SKILL.md — terse, imperative, skimmable:
-   - Frontmatter: `name:` = the cluster label; `description:` = WHEN to use it
-     (drives auto-activation for that task area).
+   - Frontmatter: `name:` = the chosen skill name (the binary rewrites this to
+     match the curated name anyway); `description:` = WHEN to use it (drives
+     auto-activation for that task area).
    - Body: a checklist or table of the standard — each convention, pattern,
      gotcha, and concrete example the notes establish as an imperative WITH its
      oracle (how to know it is done or right). Prefer delimiters
@@ -53,10 +57,18 @@ single canonical record shared via the memory chunk.
      keep commands, gotchas, and exact values. A standalone guide, not links.
    - Do NOT invent facts beyond the notes. Do NOT add any provenance marker or
      HTML comment — the binary adds provenance.
-7. **Save.** Call the `crystallize_save` MCP tool with `label` (the cluster
-   label) and `body` (your SKILL.md). The binary stores it as the canonical
-   `skill/<label>` record and materializes `.claude/skills/<label>/SKILL.md`.
-   Report the path it returns.
+7. **Save.** First propose the cluster label as the default skill name, then
+   let the user curate the name (e.g. mock → mockito-testing) before saving.
+   Call the `crystallize_save` MCP tool with `label` (the cluster label),
+   `name` (the curated name; omit to keep an already-saved skill's current
+   name, or the label on a first save — pass `name` equal to the label only
+   to deliberately un-curate), and `body` (your SKILL.md).
+   The binary validates kebab-case and auto-migrates an existing record of the
+   same cluster to the new name. It stores the canonical `skill/<name>`
+   record and materializes `.claude/skills/<name>/SKILL.md`; report the path
+   it returns. If the binary refuses because two records share the label, the
+   remedy is `mem_delete` of the stale record — surface that error to the user
+   verbatim.
 
 Same record and file as `tu-agent memory crystallize <cluster>` from the CLI, so
 the two paths are comparable.

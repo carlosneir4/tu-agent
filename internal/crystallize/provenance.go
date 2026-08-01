@@ -120,14 +120,17 @@ func Classify(c Cluster, storedHash string) SkillStatus {
 	}
 }
 
-// SkillName maps a cluster label to its skill name (the <name> in topic
-// skill/<name> and in .claude/skills/<name>). It is the single source of truth
-// for this mapping so the producer (generation) and consumers (status, nudge,
-// materialize) never diverge. v1 is identity; keep all callers routed through
-// here if the derivation ever changes.
+// SkillName maps a cluster label to its DEFAULT skill name — the name used
+// when no curated name is supplied at save time. Since curated names exist,
+// the record topic and folder are keyed by the (possibly curated) name, not
+// the label: the producer (saveCrystallizedSkill) derives them from the name
+// it was given, and only falls back to this label mapping when none was.
+// Status/list consumers still call this to join clusters to records by label.
 func SkillName(label string) string { return label }
 
-// SkillTopic returns the memory topic key for a cluster label's skill record.
+// SkillTopic returns the memory topic key for a cluster label's DEFAULT skill
+// record (no curated name). No production caller remains — the producer keys
+// the topic by the curated name — but tests still pin the default mapping.
 func SkillTopic(label string) string { return "skill/" + SkillName(label) }
 
 // MaterializeDecision reports whether materialization may write a file given its

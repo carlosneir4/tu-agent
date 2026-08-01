@@ -67,6 +67,7 @@ starts.
 | `retro` | On-demand session retrospective — classify re-prompts, corrections, and guardrail violations, then capture durable behavioral patterns as memory notes. |
 | `security-review` | Adversarially verified security review — deterministic scoping (diff + graph), threat-model-first sweep with per-language checklists, refutation pass on every finding. Report-only, never auto-fixes. |
 | `verify-in-env` | Prove a change works by driving the affected flow in the running system; discovers the project's launch recipe once and persists it to memory. |
+| `how-to-test` | QA handoff document for a finished ticket — a paste-into-the-ticket table of cases and observable expected results any tester can execute, grounded in the diff, spec, and verification evidence; discovers the team's QA recipe once and persists it. |
 | `systematic-debugging` | Hypothesis-driven debugging — reproduce first, evidence before hypotheses, one experiment per variable, root cause confirmed adversarially before any fix. |
 | `verification-before-completion` | The gate before claiming done/fixed/passing — run the verification fresh, read the actual output, report verbatim results. |
 | `receiving-code-review` | Process review feedback with rigor — verify each finding against the code before implementing, push back with evidence on incorrect ones. |

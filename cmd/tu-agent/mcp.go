@@ -126,17 +126,19 @@ type findInput struct {
 
 // memSaveMCPInput holds the parameters for the mem_save tool.
 type memSaveMCPInput struct {
-	Topic   string `json:"topic"   jsonschema:"topic key for upsert (slash/separated, e.g. architecture/auth)"`
-	Content string `json:"content" jsonschema:"the observation to save"`
-	Scope   string `json:"scope,omitempty" jsonschema:"optional scope: 'project' (default, shared with the team via the committed chunk) or 'personal' (kept local, never exported)"`
-	Type    string `json:"type,omitempty" jsonschema:"optional observation type: bug-pattern | decision | architecture | testing | reference | gotcha | skill"`
+	Topic      string   `json:"topic"   jsonschema:"topic key for upsert (slash/separated, e.g. architecture/auth)"`
+	Content    string   `json:"content" jsonschema:"the observation to save"`
+	Scope      string   `json:"scope,omitempty" jsonschema:"optional scope: 'project' (default, shared with the team via the committed chunk) or 'personal' (kept local, never exported)"`
+	Type       string   `json:"type,omitempty" jsonschema:"optional observation type: bug-pattern | decision | architecture | testing | reference | gotcha | skill"`
+	Supersedes []string `json:"supersedes,omitempty" jsonschema:"topic keys this note replaces; each must already exist or the whole save aborts. A victim authored by you is auto-archived, a teammate's victim gets a supersedes link only"`
 }
 
 // memSearchMCPInput holds the parameters for the mem_search tool.
 type memSearchMCPInput struct {
-	Query string `json:"query" jsonschema:"keyword to search in memory"`
-	Type  string `json:"type,omitempty" jsonschema:"restrict to one observation type: bug-pattern | decision | architecture | testing | reference | gotcha | skill"`
-	Limit int    `json:"limit,omitempty" jsonschema:"max results (default 20; raise for more)"`
+	Query           string `json:"query" jsonschema:"keyword to search in memory"`
+	Type            string `json:"type,omitempty" jsonschema:"restrict to one observation type: bug-pattern | decision | architecture | testing | reference | gotcha | skill"`
+	Limit           int    `json:"limit,omitempty" jsonschema:"max results (default 20; raise for more)"`
+	IncludeArchived bool   `json:"include_archived,omitempty" jsonschema:"also return archived (superseded) notes, marked with their supersession target; excluded by default"`
 }
 
 // memShowMCPInput holds the parameters for the mem_show tool.
@@ -156,9 +158,10 @@ type memClustersMCPInput struct {
 
 // crystallizeSaveMCPInput holds the parameters for the crystallize_save tool.
 type crystallizeSaveMCPInput struct {
-	Label string `json:"label"         jsonschema:"the cluster label to crystallize (from mem_clusters)"`
-	Body  string `json:"body"          jsonschema:"the generated SKILL.md body (frontmatter + standard; no provenance marker)"`
-	Min   int    `json:"min,omitempty" jsonschema:"minimum cluster size (default 5; pass 3 to match mem_clusters min:3)"`
+	Label string `json:"label"          jsonschema:"the cluster label to crystallize (from mem_clusters)"`
+	Name  string `json:"name,omitempty" jsonschema:"curated human-facing skill name; omit to keep an existing record's current name, else falls back to the cluster label"`
+	Body  string `json:"body"           jsonschema:"the generated SKILL.md body (frontmatter + standard; no provenance marker)"`
+	Min   int    `json:"min,omitempty"  jsonschema:"minimum cluster size (default 5; pass 3 to match mem_clusters min:3)"`
 }
 
 // memExportMCPInput is the (empty) parameter set for mem_export.
@@ -169,6 +172,16 @@ type memImportMCPInput struct{}
 
 // memConflictsMCPInput is the (empty) parameter set for mem_conflicts.
 type memConflictsMCPInput struct{}
+
+// memDoctorMCPInput is the (empty) parameter set for mem_doctor.
+type memDoctorMCPInput struct{}
+
+// memArchiveMCPInput holds the parameters for the mem_archive tool.
+type memArchiveMCPInput struct {
+	Topic        string `json:"topic"                    jsonschema:"topic key of the observation to archive"`
+	Scope        string `json:"scope,omitempty"          jsonschema:"scope of the observation (default 'project')"`
+	SupersededBy string `json:"superseded_by,omitempty"  jsonschema:"topic key of the note that replaces this one (optional)"`
+}
 
 // memRelateInput holds the parameters for the mem_relate tool.
 type memRelateInput struct {
@@ -280,7 +293,7 @@ func handleMemSave(_ context.Context, _ *mcp.CallToolRequest, in memSaveMCPInput
 	}
 	var out queryOutput
 	err := withMemStore(repoRoot(), func(s *memory.Store) error {
-		obs, err := s.Upsert(in.Topic, in.Content, memory.UpsertOpts{Scope: in.Scope, Type: in.Type, Source: "mcp", Author: gitAuthor()})
+		obs, err := s.Upsert(in.Topic, in.Content, memory.UpsertOpts{Scope: in.Scope, Type: in.Type, Source: "mcp", Author: gitAuthor(), Supersedes: in.Supersedes})
 		if err != nil {
 			return err
 		}
@@ -321,11 +334,27 @@ func handleMemSearch(_ context.Context, _ *mcp.CallToolRequest, in memSearchMCPI
 	}
 	var out queryOutput
 	err := withMemStore(repoRoot(), func(s *memory.Store) error {
-		obs, total, err := s.Search(in.Query, in.Type, limit)
+		var obs []memory.Observation
+		var total int
+		var err error
+		if in.IncludeArchived {
+			obs, total, err = s.SearchIncludeArchived(in.Query, in.Type, limit)
+		} else {
+			obs, total, err = s.Search(in.Query, in.Type, limit)
+		}
 		if err != nil {
 			return err
 		}
-		result := formatObservations(obs, recallStale(s, obs))
+		result := formatSearchResults(obs, recallStale(s, obs))
+		if !in.IncludeArchived {
+			totalIncl, archErr := s.SearchTotalIncludeArchived(in.Query, in.Type)
+			if archErr != nil {
+				return archErr
+			}
+			if hidden := totalIncl - total; hidden > 0 {
+				result += fmt.Sprintf("\n\n%d archived matches hidden (--include-archived)", hidden)
+			}
+		}
 		if total > len(obs) {
 			result += fmt.Sprintf("\n\nshowing %d of %d — refine the query or raise limit", len(obs), total)
 		}
@@ -375,7 +404,15 @@ func handleMemRecent(_ context.Context, _ *mcp.CallToolRequest, in memRecentMCPI
 		if err != nil {
 			return err
 		}
-		out = queryOutput{Result: formatObservations(obs, recallStale(s, obs))}
+		hidden, err := s.ArchivedHidden(n)
+		if err != nil {
+			return err
+		}
+		result := formatObservations(obs, recallStale(s, obs))
+		if hidden > 0 {
+			result += fmt.Sprintf("\n\n%d archived matches hidden (--include-archived)", hidden)
+		}
+		out = queryOutput{Result: result}
 		return nil
 	})
 	return nil, out, err
@@ -444,11 +481,45 @@ func handleMemConflicts(_ context.Context, _ *mcp.CallToolRequest, _ memConflict
 	return nil, out, err
 }
 
+func handleMemDoctor(_ context.Context, _ *mcp.CallToolRequest, _ memDoctorMCPInput) (*mcp.CallToolResult, queryOutput, error) {
+	var out queryOutput
+	root := repoRoot()
+	err := withMemStore(root, func(s *memory.Store) error {
+		r, err := buildDoctorReport(s, root)
+		if err != nil {
+			return err
+		}
+		out = queryOutput{Result: renderDoctorReport(r)}
+		return nil
+	})
+	return nil, out, err
+}
+
+func handleMemArchive(_ context.Context, _ *mcp.CallToolRequest, in memArchiveMCPInput) (*mcp.CallToolResult, queryOutput, error) {
+	if in.Topic == "" {
+		return nil, queryOutput{}, fmt.Errorf("mem_archive: topic is required")
+	}
+	scope := orDefault(in.Scope, "project")
+	var out queryOutput
+	err := withMemStore(repoRoot(), func(s *memory.Store) error {
+		if err := requireResolvedSupersededBy(s, in.SupersededBy); err != nil {
+			return err
+		}
+		obs, err := s.Archive(in.Topic, scope, "", in.SupersededBy)
+		if err != nil {
+			return err
+		}
+		out = queryOutput{Result: fmt.Sprintf("archived %s", obs.TopicKey)}
+		return nil
+	})
+	return nil, out, err
+}
+
 func handleCrystallizeSave(_ context.Context, _ *mcp.CallToolRequest, in crystallizeSaveMCPInput) (*mcp.CallToolResult, queryOutput, error) {
 	if in.Label == "" || in.Body == "" {
 		return nil, queryOutput{}, fmt.Errorf("crystallize_save: label and body are required")
 	}
-	path, err := saveCrystallizedSkill(in.Label, in.Body, in.Min)
+	path, err := saveCrystallizedSkill(in.Label, in.Name, in.Body, in.Min)
 	if err != nil {
 		return nil, queryOutput{}, err
 	}
@@ -499,8 +570,12 @@ func handleMemImport(_ context.Context, _ *mcp.CallToolRequest, _ memImportMCPIn
 		if err != nil {
 			return err
 		}
-		out = queryOutput{Result: fmt.Sprintf("imported: %d new, %d updated, %d unchanged",
-			res.Inserted, res.Updated, res.Skipped)}
+		summary := fmt.Sprintf("imported: %d new, %d updated, %d unchanged",
+			res.Inserted, res.Updated, res.Skipped)
+		for _, line := range res.Lines {
+			summary += "\n" + line
+		}
+		out = queryOutput{Result: summary}
 		return nil
 	})
 	return nil, out, err
@@ -681,24 +756,77 @@ func handleMemReconcile(_ context.Context, _ *mcp.CallToolRequest, in memReconci
 	return nil, out, err
 }
 
-// formatObservations renders observations as plain text for MCP output. When
-// stale[o.ID] > 0, a warning line is inserted so a cold session knows the note
-// references graph symbols that no longer exist.
+// archivedMarker renders the disclosure marker for an archived observation:
+// "⚠ archived, superseded by <topic>" when a superseder is on record, or a
+// bare "⚠ archived" when it is not — the contractual state for an imported
+// archive whose superseded_by failed validation or did not resolve locally
+// ("attribution omitted", spec.md §2). Returns "" for a live observation.
+// Every surface that can render an archived note (mem_search, mem_show,
+// memory show, memory list, memory search) calls this single function so the
+// wording cannot drift between them.
+func archivedMarker(o memory.Observation) string {
+	if o.ArchivedAt.IsZero() {
+		return ""
+	}
+	if o.SupersededBy == "" {
+		return "⚠ archived"
+	}
+	return fmt.Sprintf("⚠ archived, superseded by %s", o.SupersededBy)
+}
+
+// searchFullBodyCap is the number of top-ranked mem_search results that
+// render a full body; the rest are reduced to a header so a large result set
+// never blows the tool-result token budget. Note that under include_archived,
+// an archived note competes for these top slots like any other result — since
+// Archive bumps updated_at, a recently archived note can rank first and
+// consume the full-body budget a live note would otherwise get. That is
+// accepted: the caller explicitly asked to see archived notes.
+const searchFullBodyCap = 5
+
+// formatObservations renders observations as plain text, shared by every MCP
+// and CLI surface that prints one or more notes (mem_search, mem_show, memory
+// show, memory list, mem_recent, mem_related) — the single emission point so
+// the header, stale marker, archived marker, and payload cap cannot diverge
+// between surfaces. When stale[o.ID] > 0, a warning line is inserted so a
+// cold session knows the note references graph symbols that no longer exist.
+// An archived observation (ArchivedAt non-zero — only ever present here when
+// the caller asked for it, since Search/Recent/List exclude archived by
+// default) is marked via archivedMarker. fullBodyCap, when > 0, caps how many
+// leading results get a full body; the rest render as a topic/date/first-line
+// header with a mem_show pointer (mem_search's payload cap). fullBodyCap <= 0
+// means every result gets a full body.
 func formatObservations(obs []memory.Observation, stale map[string]int) string {
+	return formatObs(obs, stale, 0)
+}
+
+// formatSearchResults is formatObservations capped to mem_search's payload
+// budget (see searchFullBodyCap).
+func formatSearchResults(obs []memory.Observation, stale map[string]int) string {
+	return formatObs(obs, stale, searchFullBodyCap)
+}
+
+func formatObs(obs []memory.Observation, stale map[string]int, fullBodyCap int) string {
 	if len(obs) == 0 {
 		return "no observations found"
 	}
 	var sb strings.Builder
-	for _, o := range obs {
+	for i, o := range obs {
 		key := o.TopicKey
 		if key == "" {
 			key = o.Title
 		}
 		fmt.Fprintf(&sb, "[%s] rev:%d %s\n", key, o.Revision, o.UpdatedAt.Format("2006-01-02"))
+		if m := archivedMarker(o); m != "" {
+			fmt.Fprintf(&sb, "%s\n", m)
+		}
 		if n := stale[o.ID]; n > 0 {
 			fmt.Fprintf(&sb, "⚠ possibly stale: %d linked symbol(s) no longer in the graph — verify before trusting\n", n)
 		}
-		fmt.Fprintf(&sb, "%s\n\n", o.Content)
+		if fullBodyCap <= 0 || i < fullBodyCap {
+			fmt.Fprintf(&sb, "%s\n\n", o.Content)
+		} else {
+			fmt.Fprintf(&sb, "%s\n(full body capped — see mem_show %s)\n\n", firstLine(o.Content, 80), key)
+		}
 	}
 	return strings.TrimRight(sb.String(), "\n")
 }
@@ -997,7 +1125,7 @@ func buildMCPServer() (*mcp.Server, []string) {
 
 	addTool(srv, &names, &mcp.Tool{
 		Name:        "mem_save",
-		Description: "Save (upsert) an observation to project memory by topic key. Re-saving the same topic refines it and bumps its revision. Use scope 'personal' to keep a note local (not shared in the team chunk).",
+		Description: "Save (upsert) an observation to project memory by topic key. Re-saving the same topic refines it and bumps its revision. Use scope 'personal' to keep a note local (not shared in the team chunk). Use supersedes to name topic keys this note replaces: your own victims are auto-archived, a teammate's victim only gets a supersedes link.",
 	}, handleMemSave)
 
 	addTool(srv, &names, &mcp.Tool{
@@ -1041,8 +1169,18 @@ func buildMCPServer() (*mcp.Server, []string) {
 	}, handleMemConflicts)
 
 	addTool(srv, &names, &mcp.Tool{
+		Name:        "mem_doctor",
+		Description: "Derive archive candidates for human confirmation: dead-symbol (notes linked to graph nodes that no longer exist), superseded-but-live (a foreign-authored supersedes victim left live on purpose), and foreign-archive-request (a committed chunk claims a topic archived by an author that differs from the local note's). Never mutates memory. Distinguishes 'graph unavailable — cannot assess' from a genuine zero. Pair with mem_archive to act on a candidate.",
+	}, handleMemDoctor)
+
+	addTool(srv, &names, &mcp.Tool{
+		Name:        "mem_archive",
+		Description: "Archive (demote, never destroy) a live observation by topic key — stamps archived_at and bumps its revision. Optional scope (default 'project') selects which same-named row to target — the same topic key can exist in both project and personal scope at once. Optional superseded_by names the note that replaces it (must already exist, or the call errors with nothing applied). The confirmation action for every candidate class mem_doctor reports.",
+	}, handleMemArchive)
+
+	addTool(srv, &names, &mcp.Tool{
 		Name:        "crystallize_save",
-		Description: "Store a generated skill body as the canonical skill/<label> record and materialize it locally. The binary adds provenance; pass the SKILL.md body without a provenance marker. Pair with mem_clusters (pick a cluster) and Claude Code generation.",
+		Description: "Store a generated skill body as the canonical skill/<name> record and materialize it locally. name is the curated human-facing skill name: pass it to name or rename the cluster's skill; omit it to keep an existing record's current name, else it falls back to the cluster label. Re-saving under a different name auto-migrates (renames) an existing record of the same cluster, including its materialized folder. The binary adds provenance; pass the SKILL.md body without a provenance marker. Pair with mem_clusters (pick a cluster) and Claude Code generation.",
 	}, handleCrystallizeSave)
 
 	addTool(srv, &names, &mcp.Tool{

@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -102,10 +103,17 @@ type Observation struct {
 	// local database, never in ChunkRecord, so it cannot be spoofed by a
 	// crafted chunk: the marker records this machine's own act of importing,
 	// not anything the remote side claims about itself.
-	Imported  bool
-	Revision  int
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Imported bool
+	Revision int
+	// ArchivedAt is zero for a live note. Archive is a demotion, not a
+	// deletion: an archived note keeps its content and stays readable via
+	// ByTopicKey, unlike a soft-deleted one (see Delete).
+	ArchivedAt time.Time
+	// SupersededBy is the topic key of the note that replaced this one, set
+	// by Archive. Empty when ArchivedAt is zero or no replacement was named.
+	SupersededBy string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // UpsertOpts carries the optional fields of Upsert.
@@ -115,6 +123,10 @@ type UpsertOpts struct {
 	Source string // overwrites only when non-empty
 	Scope  string // defaults to "project"
 	Author string // overwrites only when non-empty
+	// Supersedes lists topic keys this note replaces. Every topic must
+	// already exist or the whole Upsert aborts (no new note, no edges, no
+	// archives). See applySupersedesTx for the write-time effect.
+	Supersedes []string
 }
 
 // Store wraps the SQLite connection. Memory is durable: Open never deletes
@@ -193,6 +205,21 @@ func Open(path string) (*Store, error) {
 			return nil, fmt.Errorf("memory.Open: adding imported column: %w", err)
 		}
 	}
+	// Idempotent ALTER TABLEs to add archive state to existing databases.
+	// archived_at empty means live; a non-empty value is a timeFormat
+	// timestamp, mirroring created_at/updated_at rather than using NULL.
+	if _, err := db.Exec(`ALTER TABLE observations ADD COLUMN archived_at TEXT NOT NULL DEFAULT ''`); err != nil {
+		if !strings.Contains(err.Error(), "duplicate column") {
+			db.Close()
+			return nil, fmt.Errorf("memory.Open: adding archived_at column: %w", err)
+		}
+	}
+	if _, err := db.Exec(`ALTER TABLE observations ADD COLUMN superseded_by TEXT NOT NULL DEFAULT ''`); err != nil {
+		if !strings.Contains(err.Error(), "duplicate column") {
+			db.Close()
+			return nil, fmt.Errorf("memory.Open: adding superseded_by column: %w", err)
+		}
+	}
 	// Serialize all writes through a single connection; SQLite does not support
 	// concurrent writers and WAL mode does not change that constraint.
 	db.SetMaxOpenConns(1)
@@ -239,8 +266,25 @@ func (s *Store) Close() error {
 // store (false when the binary was built without -tags sqlite_fts5).
 func (s *Store) FTSEnabled() bool { return s.fts }
 
-const obsColumns = `id, topic_key, scope, project, title, content, type, source, revision, created_at, updated_at, author, sync_id, imported`
+const obsColumns = `id, topic_key, scope, project, title, content, type, source, revision, created_at, updated_at, author, sync_id, imported, archived_at, superseded_by`
 
+// obsColumnsAliased is obsColumns with every column prefixed "o." — derived,
+// not hand-duplicated, so a query that joins observations under alias o
+// (searchFTS) cannot drift from obsColumns when a column is added or removed.
+var obsColumnsAliased = "o." + strings.ReplaceAll(obsColumns, ", ", ", o.")
+
+// insertObsSQL stays at 14 columns: creating a note never carries archive
+// state through Add or a fresh Upsert (both always build an Observation with
+// a zero ArchivedAt), with one exception — ImportRecords' first-time-insert
+// branch, which resolves archive state from the incoming chunk record before
+// calling insertTx. insertTx covers that exception with a follow-up UPDATE
+// for archived_at/superseded_by rather than widening this INSERT (see
+// insertTx). That follow-up statement is atomic with the insert only when
+// insertTx's db runs inside a transaction: true for ImportRecords (the only
+// caller that can produce a non-zero ArchivedAt, and it always passes its
+// tx), but not for Store.insert (Add's path, which passes s.db directly) —
+// which never needs the second statement, since Add's Observation is always
+// unarchived.
 const insertObsSQL = `INSERT INTO observations
   (id, topic_key, scope, project, title, content, type, source, revision, created_at, updated_at, author, sync_id, imported)
   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
@@ -298,11 +342,21 @@ func (s *Store) Upsert(topicKey, content string, opts UpsertOpts) (Observation, 
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op after Commit
 
+	// Every supersedes victim must exist BEFORE any mutation: a self-reference
+	// or one unknown topic aborts the whole save (new note included), not
+	// just the edges.
+	victims, err := resolveVictimsTx(tx, topicKey, scope, opts.Supersedes)
+	if err != nil {
+		return Observation{}, fmt.Errorf("memory.Store.Upsert: %w", err)
+	}
+
 	existing, found, err := findByKeyTx(tx, topicKey, scope, "")
 	if err != nil {
 		return Observation{}, fmt.Errorf("memory.Store.Upsert: %w", err)
 	}
-	if !found {
+	var result Observation
+	switch {
+	case !found:
 		id, idErr := newID()
 		if idErr != nil {
 			return Observation{}, fmt.Errorf("memory.Store.Upsert: %w", idErr)
@@ -317,62 +371,144 @@ func (s *Store) Upsert(topicKey, content string, opts UpsertOpts) (Observation, 
 		if err := insertTx(tx, obs, s.fts); err != nil {
 			return Observation{}, fmt.Errorf("memory.Store.Upsert: %w", err)
 		}
-		if err := tx.Commit(); err != nil {
-			return Observation{}, fmt.Errorf("memory.Store.Upsert: commit: %w", err)
-		}
-		return obs, nil
-	}
-	if existing.Content == content {
+		result = obs
+	case existing.Content == content:
 		if _, err := tx.Exec(`UPDATE observations SET updated_at = ? WHERE id = ?`,
 			now.Format(timeFormat), existing.ID); err != nil {
 			return Observation{}, fmt.Errorf("memory.Store.Upsert: %w", err)
 		}
-		if err := tx.Commit(); err != nil {
-			return Observation{}, fmt.Errorf("memory.Store.Upsert: commit: %w", err)
-		}
 		existing.UpdatedAt = now
-		return existing, nil
+		if !existing.ArchivedAt.IsZero() {
+			slog.Warn("memory: identical-content re-save of an archived note leaves it archived",
+				"topic_key", existing.TopicKey)
+		}
+		result = existing
+	default:
+		existing.Title = title
+		existing.Content = content
+		if effType != "" {
+			existing.Type = effType
+		}
+		if opts.Source != "" {
+			existing.Source = opts.Source
+		}
+		if opts.Author != "" {
+			existing.Author = opts.Author
+		}
+		existing.Revision++
+		existing.UpdatedAt = now
+		// A content-changing re-save on an archived note is a revival: archive
+		// state clears as part of the same bump. Clearing is a no-op for an
+		// already-live note (the columns are already empty).
+		existing.ArchivedAt = time.Time{}
+		existing.SupersededBy = ""
+		if _, err := tx.Exec(`UPDATE observations
+			SET title = ?, content = ?, type = ?, source = ?, author = ?, revision = ?, updated_at = ?, archived_at = '', superseded_by = ''
+			WHERE id = ?`,
+			existing.Title, existing.Content, existing.Type, existing.Source, existing.Author,
+			existing.Revision, now.Format(timeFormat), existing.ID); err != nil {
+			return Observation{}, fmt.Errorf("memory.Store.Upsert: %w", err)
+		}
+		if err := ftsUpdate(tx, s.fts, existing); err != nil {
+			return Observation{}, fmt.Errorf("memory.Store.Upsert: %w", err)
+		}
+		result = existing
 	}
-	existing.Title = title
-	existing.Content = content
-	if effType != "" {
-		existing.Type = effType
+
+	for _, v := range victims {
+		if err := applySupersedesTx(tx, result, v, opts.Author, now); err != nil {
+			return Observation{}, fmt.Errorf("memory.Store.Upsert: %w", err)
+		}
 	}
-	if opts.Source != "" {
-		existing.Source = opts.Source
-	}
-	if opts.Author != "" {
-		existing.Author = opts.Author
-	}
-	existing.Revision++
-	existing.UpdatedAt = now
-	if _, err := tx.Exec(`UPDATE observations
-		SET title = ?, content = ?, type = ?, source = ?, author = ?, revision = ?, updated_at = ?
-		WHERE id = ?`,
-		existing.Title, existing.Content, existing.Type, existing.Source, existing.Author,
-		existing.Revision, now.Format(timeFormat), existing.ID); err != nil {
-		return Observation{}, fmt.Errorf("memory.Store.Upsert: %w", err)
-	}
-	if err := ftsUpdate(tx, s.fts, existing); err != nil {
-		return Observation{}, fmt.Errorf("memory.Store.Upsert: %w", err)
-	}
+
 	if err := tx.Commit(); err != nil {
 		return Observation{}, fmt.Errorf("memory.Store.Upsert: commit: %w", err)
 	}
-	return existing, nil
+	return result, nil
 }
 
-// Search returns live observations matching query. With FTS5 available the
-// terms are OR-joined and results are ranked by bm25 relevance; otherwise it
-// falls back to case-insensitive substring matching, most recent first.
-// Empty queries always take the fallback path (which lists everything).
-// typeFilter filters results by type when non-empty. limit caps the number of
-// rows returned (limit <= 0 means no cap); the second return is the total
-// number of matches before the cap, so a caller can disclose "showing N of M"
-// rather than silently truncating.
+// resolveVictimsTx validates every supersedes topic inside tx before Upsert
+// mutates anything: a topic naming the note's own key, or one that does not
+// resolve in scope, aborts the whole save (caller must not partially apply
+// edges/archives against a rolled-back note).
+func resolveVictimsTx(tx *sql.Tx, topicKey, scope string, supersedes []string) ([]Observation, error) {
+	if len(supersedes) == 0 {
+		return nil, nil
+	}
+	victims := make([]Observation, 0, len(supersedes))
+	for _, victimTopic := range supersedes {
+		if victimTopic == topicKey {
+			return nil, fmt.Errorf("supersedes: a note cannot supersede its own topic key %q", topicKey)
+		}
+		v, found, err := findByKeyTx(tx, victimTopic, scope, "")
+		if err != nil {
+			return nil, fmt.Errorf("supersedes: %w", err)
+		}
+		if !found {
+			return nil, fmt.Errorf("supersedes: unknown topic %q (searched scope %q)", victimTopic, scope)
+		}
+		victims = append(victims, v)
+	}
+	return victims, nil
+}
+
+// applySupersedesTx writes the supersedes effect for one victim inside tx:
+// a supersedes edge from newNote to victim always, plus an auto-archive of
+// victim ONLY when its author matches the caller (callerAuthor) — a
+// foreign-authored victim gets the edge but stays live, so a hallucinated
+// topic can never silence a teammate's note. Routes the archive through
+// archiveTx + warnSuppression, the same pair Store.Archive uses, so a
+// gotcha/bug-pattern silenced via supersedes logs identically to one
+// silenced via a direct Archive call.
+func applySupersedesTx(db execer, newNote, victim Observation, callerAuthor string, now time.Time) error {
+	if err := relateTx(db, newNote.ID, victim.ID, "supersedes", now); err != nil {
+		return fmt.Errorf("memory.applySupersedesTx: %w", err)
+	}
+	if callerAuthor == "" || victim.Author != callerAuthor {
+		return nil
+	}
+	if !victim.ArchivedAt.IsZero() {
+		// Already archived: the edge above still records this declaration,
+		// but re-running archiveTx would silently overwrite the ORIGINAL
+		// archived_at/superseded_by and re-bump the revision — the same
+		// re-archive hazard Store.Archive already guards against.
+		return nil
+	}
+	archived, err := archiveTx(db, victim, newNote.TopicKey, now)
+	if err != nil {
+		return fmt.Errorf("memory.applySupersedesTx: %w", err)
+	}
+	warnSuppression(archived, newNote.TopicKey)
+	return nil
+}
+
+// Search returns live observations matching query, excluding archived notes
+// by default — see SearchIncludeArchived for the variant that also returns
+// them. With FTS5 available the terms are OR-joined and results are ranked
+// by bm25 relevance; otherwise it falls back to case-insensitive substring
+// matching, most recent first. Empty queries always take the fallback path
+// (which lists everything). typeFilter filters results by type when
+// non-empty. limit caps the number of rows returned (limit <= 0 means no
+// cap); the second return is the total number of live matches before the
+// cap, so a caller can disclose "showing N of M" rather than silently
+// truncating.
 func (s *Store) Search(query, typeFilter string, limit int) ([]Observation, int, error) {
+	return s.search(query, typeFilter, limit, false)
+}
+
+// SearchIncludeArchived is Search's archived-inclusive counterpart: same
+// query and ranking, but archived observations are returned too (carrying
+// their ArchivedAt/SupersededBy state) instead of being excluded. Used by
+// surfaces that render archived notes on request (mem_search
+// --include-archived) and by callers computing how many matches archive
+// demotion hid from the default view.
+func (s *Store) SearchIncludeArchived(query, typeFilter string, limit int) ([]Observation, int, error) {
+	return s.search(query, typeFilter, limit, true)
+}
+
+func (s *Store) search(query, typeFilter string, limit int, includeArchived bool) ([]Observation, int, error) {
 	if s.fts && strings.TrimSpace(query) != "" {
-		return s.searchFTS(query, typeFilter, limit)
+		return s.searchFTS(query, typeFilter, limit, includeArchived)
 	}
 	esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(query))
 	q := "%" + esc + "%"
@@ -383,6 +519,10 @@ func (s *Store) Search(query, typeFilter string, limit int) ([]Observation, int,
 		WHERE deleted_at IS NULL
 		  AND (lower(title) LIKE ? ESCAPE '\' OR lower(content) LIKE ? ESCAPE '\' OR lower(topic_key) LIKE ? ESCAPE '\')`
 	args := []any{q, q, q}
+	if !includeArchived {
+		countSQL += ` AND archived_at = ''`
+		sql += ` AND archived_at = ''`
+	}
 	if typeFilter != "" {
 		countSQL += ` AND type = ?`
 		sql += ` AND type = ?`
@@ -408,11 +548,40 @@ func (s *Store) Search(query, typeFilter string, limit int) ([]Observation, int,
 	return out, total, nil
 }
 
+// SearchTotalIncludeArchived reports the total number of matches for query
+// (live and archived together), without materializing any observation rows —
+// the cheap way to compute the "N archived matches hidden" disclosure
+// (this total minus Search's own live total) without paying for a full
+// row fetch just to read one integer.
+func (s *Store) SearchTotalIncludeArchived(query, typeFilter string) (int, error) {
+	if s.fts && strings.TrimSpace(query) != "" {
+		return s.searchTotalFTS(query, typeFilter)
+	}
+	esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(query))
+	q := "%" + esc + "%"
+	countSQL := `SELECT count(*) FROM observations
+		WHERE deleted_at IS NULL
+		  AND (lower(title) LIKE ? ESCAPE '\' OR lower(content) LIKE ? ESCAPE '\' OR lower(topic_key) LIKE ? ESCAPE '\')`
+	args := []any{q, q, q}
+	if typeFilter != "" {
+		countSQL += ` AND type = ?`
+		args = append(args, typeFilter)
+	}
+	var total int
+	if err := s.db.QueryRow(countSQL, args...).Scan(&total); err != nil {
+		return 0, fmt.Errorf("memory.Store.SearchTotalIncludeArchived: %w", err)
+	}
+	return total, nil
+}
+
 // Recent returns the n most recently updated live observations, oldest
 // first, so prompt injection reads chronologically ("most recent last").
+// Archived observations are excluded, even when Archive bumped one to the
+// top of the recency order — see ArchivedHidden for the matching disclosure
+// count.
 func (s *Store) Recent(n int) ([]Observation, error) {
 	rows, err := s.db.Query(`SELECT `+obsColumns+` FROM observations
-		WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT ?`, n)
+		WHERE deleted_at IS NULL AND archived_at = '' ORDER BY updated_at DESC LIMIT ?`, n)
 	if err != nil {
 		return nil, fmt.Errorf("memory.Store.Recent: %w", err)
 	}
@@ -424,10 +593,34 @@ func (s *Store) Recent(n int) ([]Observation, error) {
 	return out, nil
 }
 
-// List returns all live observations, most recently updated first.
+// List returns all live, non-archived observations, most recently updated
+// first. This is the recall contract: every existing caller inherits the
+// archived-exclusion default. A caller whose concern is structural existence
+// rather than recall (e.g. "is this topic key still occupied at all",
+// regardless of archive state) must use ListIncludeArchived instead — do not
+// assume List() is safe to swap in for a check that needs to see archived
+// rows too.
 func (s *Store) List() ([]Observation, error) {
-	rows, err := s.db.Query(`SELECT ` + obsColumns + ` FROM observations
-		WHERE deleted_at IS NULL ORDER BY updated_at DESC`)
+	return s.list(false)
+}
+
+// ListIncludeArchived is List's archived-inclusive counterpart: every
+// non-deleted observation, live or archived, most recently updated first.
+// For structural checks that must not treat archive-demote as if it were
+// destroy — e.g. reconcile's folder-orphan detection and destination-
+// collision pre-flight, which would otherwise mistake an archived (but
+// intact) record for one that no longer exists.
+func (s *Store) ListIncludeArchived() ([]Observation, error) {
+	return s.list(true)
+}
+
+func (s *Store) list(includeArchived bool) ([]Observation, error) {
+	sql := `SELECT ` + obsColumns + ` FROM observations WHERE deleted_at IS NULL`
+	if !includeArchived {
+		sql += ` AND archived_at = ''`
+	}
+	sql += ` ORDER BY updated_at DESC`
+	rows, err := s.db.Query(sql)
 	if err != nil {
 		return nil, fmt.Errorf("memory.Store.List: %w", err)
 	}
@@ -438,11 +631,35 @@ func (s *Store) List() ([]Observation, error) {
 	return out, nil
 }
 
-// Len returns the number of live observations.
+// ArchivedHidden reports how many of the n most recently updated
+// observations, archived or not (n <= 0 meaning the whole store), are
+// archived — the count Recent's and List's callers disclose as "N archived
+// matches hidden (--include-archived)". Its inner window intentionally does
+// NOT apply Recent's own archived_at filter: it needs to see, among the n
+// rows Recent would have returned before that filter, how many were archived
+// and so dropped out.
+func (s *Store) ArchivedHidden(n int) (int, error) {
+	sql := `SELECT COUNT(*) FROM (
+		SELECT archived_at FROM observations WHERE deleted_at IS NULL ORDER BY updated_at DESC`
+	var args []any
+	if n > 0 {
+		sql += ` LIMIT ?`
+		args = append(args, n)
+	}
+	sql += `) t WHERE t.archived_at != ''`
+	var count int
+	if err := s.db.QueryRow(sql, args...).Scan(&count); err != nil {
+		return 0, fmt.Errorf("memory.Store.ArchivedHidden: %w", err)
+	}
+	return count, nil
+}
+
+// Len returns the number of live observations — matching List's own recall
+// semantics, an archived row does not count.
 func (s *Store) Len() (int, error) {
 	var n int
 	if err := s.db.QueryRow(
-		`SELECT COUNT(*) FROM observations WHERE deleted_at IS NULL`).Scan(&n); err != nil {
+		`SELECT COUNT(*) FROM observations WHERE deleted_at IS NULL AND archived_at = ''`).Scan(&n); err != nil {
 		return 0, fmt.Errorf("memory.Store.Len: %w", err)
 	}
 	return n, nil
@@ -463,6 +680,22 @@ func insertTx(db execer, o Observation, fts bool) error {
 		o.ID, o.TopicKey, o.Scope, o.Project, o.Title, o.Content, o.Type, o.Source,
 		o.Revision, o.CreatedAt.Format(timeFormat), o.UpdatedAt.Format(timeFormat), o.Author, o.SyncID, o.Imported); err != nil {
 		return fmt.Errorf("memory.Store.insert: %w", err)
+	}
+	// insertObsSQL omits archived_at/superseded_by (see its comment). A caller
+	// building an Observation that already carries them — only ImportRecords
+	// does, for a first-time import of an already-archived chunk record —
+	// needs a follow-up statement or that state is silently dropped. Gated on
+	// ArchivedAt alone (not SupersededBy too): SupersededBy is only ever
+	// non-empty alongside a non-zero ArchivedAt (resolveIncomingArchive
+	// enforces that), and a zero ArchivedAt formats as a non-empty
+	// "0001-01-01..." string — writing it here would make the row read as
+	// archived to SQL and live to every Go caller (scanObservation parses it
+	// straight back to the zero time).
+	if !o.ArchivedAt.IsZero() {
+		if _, err := db.Exec(`UPDATE observations SET archived_at = ?, superseded_by = ? WHERE id = ?`,
+			o.ArchivedAt.Format(timeFormat), o.SupersededBy, o.ID); err != nil {
+			return fmt.Errorf("memory.Store.insert: archive columns: %w", err)
+		}
 	}
 	return ftsInsert(db, fts, o)
 }
@@ -517,9 +750,10 @@ type rowScanner interface{ Scan(dest ...any) error }
 
 func scanObservation(row rowScanner) (Observation, error) {
 	var o Observation
-	var created, updated string
+	var created, updated, archivedAt string
 	if err := row.Scan(&o.ID, &o.TopicKey, &o.Scope, &o.Project, &o.Title,
-		&o.Content, &o.Type, &o.Source, &o.Revision, &created, &updated, &o.Author, &o.SyncID, &o.Imported); err != nil {
+		&o.Content, &o.Type, &o.Source, &o.Revision, &created, &updated, &o.Author, &o.SyncID, &o.Imported,
+		&archivedAt, &o.SupersededBy); err != nil {
 		return Observation{}, err
 	}
 	var err error
@@ -528,6 +762,11 @@ func scanObservation(row rowScanner) (Observation, error) {
 	}
 	if o.UpdatedAt, err = time.Parse(timeParseFormat, updated); err != nil {
 		return Observation{}, fmt.Errorf("parse updated_at: %w", err)
+	}
+	if archivedAt != "" {
+		if o.ArchivedAt, err = time.Parse(timeParseFormat, archivedAt); err != nil {
+			return Observation{}, fmt.Errorf("parse archived_at: %w", err)
+		}
 	}
 	return o, nil
 }
@@ -861,4 +1100,90 @@ func (s *Store) Delete(topicKey, scope, project string) (bool, error) {
 		return false, fmt.Errorf("memory.Store.Delete: commit: %w", err)
 	}
 	return true, nil
+}
+
+// Archive stamps archive state on the non-deleted observation keyed by
+// (topicKey, scope, project) and bumps its revision so the change propagates.
+// Unlike Delete, this is a demotion, not a destruction: the row, its content,
+// and its relations are untouched, and it stays fully readable via
+// ByTopicKey. Archiving a gotcha or bug-pattern still succeeds — a trap must
+// never become impossible to suppress — but logs a warning, so the
+// suppression is never silently indistinguishable from the trap never having
+// been written. supersededBy is stored verbatim and unvalidated here —
+// interactive callers (CLI/MCP) must pre-resolve it against the local store
+// before calling; the import path deliberately degrades to attribution-omitted
+// instead of erroring, which is why the store cannot hard-fail on it.
+func (s *Store) Archive(topicKey, scope, project, supersededBy string) (Observation, error) {
+	if topicKey == "" {
+		return Observation{}, fmt.Errorf("memory.Store.Archive: topic key is required")
+	}
+	now := time.Now().UTC()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Observation{}, fmt.Errorf("memory.Store.Archive: begin tx: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+
+	existing, found, err := findByKeyTx(tx, topicKey, scope, project)
+	if err != nil {
+		return Observation{}, fmt.Errorf("memory.Store.Archive: %w", err)
+	}
+	if !found {
+		return Observation{}, fmt.Errorf("memory.Store.Archive: topic %q not found", topicKey)
+	}
+	if !existing.ArchivedAt.IsZero() {
+		// Already archived: a no-op success, not an error — the caller's
+		// "archive it" intent is already satisfied. Re-running archiveTx
+		// would silently overwrite the ORIGINAL archived_at/superseded_by
+		// with whatever this call happens to pass, discarding the first
+		// archive's own attribution.
+		return existing, nil
+	}
+	// No ftsUpdate: archive state carries no FTS-indexed column (title,
+	// content, topic_key are untouched here), so the index needs no reindex.
+	existing, err = archiveTx(tx, existing, supersededBy, now)
+	if err != nil {
+		return Observation{}, fmt.Errorf("memory.Store.Archive: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Observation{}, fmt.Errorf("memory.Store.Archive: commit: %w", err)
+	}
+	warnSuppression(existing, supersededBy)
+	return existing, nil
+}
+
+// archiveTx stamps archive state on existing (already located via
+// findByKeyTx in the same tx) and bumps its revision so the change
+// propagates. Shared by Store.Archive and the supersedes write path
+// (applySupersedesTx) so both stamp archive state identically. Does not
+// itself warn on a suppressed gotcha/bug-pattern — callers commit on
+// different schedules (Store.Archive warns post-commit; applySupersedesTx's
+// commit belongs to the caller's larger tx), so each calls warnSuppression
+// once it knows the archive succeeded.
+func archiveTx(db execer, existing Observation, supersededBy string, now time.Time) (Observation, error) {
+	existing.ArchivedAt = now
+	existing.SupersededBy = supersededBy
+	existing.Revision++
+	existing.UpdatedAt = now
+	if _, err := db.Exec(`UPDATE observations
+		SET archived_at = ?, superseded_by = ?, revision = ?, updated_at = ?
+		WHERE id = ?`,
+		existing.ArchivedAt.Format(timeFormat), existing.SupersededBy, existing.Revision,
+		now.Format(timeFormat), existing.ID); err != nil {
+		return Observation{}, fmt.Errorf("memory.archiveTx: %w", err)
+	}
+	return existing, nil
+}
+
+// warnSuppression logs the same suppression warning for every path that
+// archives a note (Store.Archive's own call, and the supersedes auto-archive
+// in applySupersedesTx): a gotcha or bug-pattern going silent is worth
+// flagging regardless of which caller demoted it. No-op for any other type —
+// keep this scoped, or archiving a routine decision would also warn.
+func warnSuppression(archived Observation, supersededBy string) {
+	if archived.Type != "gotcha" && archived.Type != "bug-pattern" {
+		return
+	}
+	slog.Warn("memory: suppressing a note whose type traps future work",
+		"topic_key", archived.TopicKey, "type", archived.Type, "superseded_by", supersededBy)
 }

@@ -28,7 +28,7 @@ func TestSaveCrystallizedSkill_MarkerBelowFrontmatter(t *testing.T) {
 	memCrystallizeMin = 3
 	seedCluster(t)
 
-	path, err := saveCrystallizedSkill("checkout", "---\nname: checkout\n---\nbody", 0)
+	path, err := saveCrystallizedSkill("checkout", "", "---\nname: checkout\n---\nbody", 0)
 	if err != nil {
 		t.Fatalf("saveCrystallizedSkill: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestSaveCrystallizedSkill_RewritesDivergentName(t *testing.T) {
 	memCrystallizeMin = 3
 	seedCluster(t)
 
-	path, err := saveCrystallizedSkill("checkout", "---\nname: something-else\n---\nbody", 0)
+	path, err := saveCrystallizedSkill("checkout", "", "---\nname: something-else\n---\nbody", 0)
 	if err != nil {
 		t.Fatalf("saveCrystallizedSkill: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestSaveCrystallizedSkill_AddsMissingName(t *testing.T) {
 	memCrystallizeMin = 3
 	seedCluster(t)
 
-	path, err := saveCrystallizedSkill("checkout", "---\ndescription: handles checkout flow\n---\nbody", 0)
+	path, err := saveCrystallizedSkill("checkout", "", "---\ndescription: handles checkout flow\n---\nbody", 0)
 	if err != nil {
 		t.Fatalf("saveCrystallizedSkill: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestSaveCrystallizedSkill_RefusesHandWrittenCollision(t *testing.T) {
 		t.Fatalf("write hand-written skill: %v", err)
 	}
 
-	_, err := saveCrystallizedSkill("checkout", "---\nname: checkout\n---\nbody", 0)
+	_, err := saveCrystallizedSkill("checkout", "", "---\nname: checkout\n---\nbody", 0)
 	if err == nil {
 		t.Fatal("expected saveCrystallizedSkill to refuse a hand-written-skill collision")
 	}
@@ -143,7 +143,7 @@ func TestSaveCrystallizedSkill_RefusedCollisionWritesNoRecord(t *testing.T) {
 		t.Fatalf("write hand-written skill: %v", err)
 	}
 
-	if _, err := saveCrystallizedSkill("checkout", "---\nname: checkout\n---\nbody", 0); err == nil {
+	if _, err := saveCrystallizedSkill("checkout", "", "---\nname: checkout\n---\nbody", 0); err == nil {
 		t.Fatal("expected the collision save to be refused")
 	}
 
@@ -172,11 +172,11 @@ func TestSaveCrystallizedSkill_OverwritesManagedFile(t *testing.T) {
 	memCrystallizeMin = 3
 	seedCluster(t)
 
-	if _, err := saveCrystallizedSkill("checkout", "---\nname: checkout\n---\nfirst generation", 0); err != nil {
+	if _, err := saveCrystallizedSkill("checkout", "", "---\nname: checkout\n---\nfirst generation", 0); err != nil {
 		t.Fatalf("first (managed) save: %v", err)
 	}
 
-	path, err := saveCrystallizedSkill("checkout", "---\nname: checkout\n---\nsecond generation", 0)
+	path, err := saveCrystallizedSkill("checkout", "", "---\nname: checkout\n---\nsecond generation", 0)
 	if err != nil {
 		t.Fatalf("re-saving over a crystallize-managed file should succeed, got: %v", err)
 	}
@@ -233,7 +233,7 @@ func TestSaveCrystallizedSkill_NoFrontmatterFallback(t *testing.T) {
 	memCrystallizeMin = 3
 	seedCluster(t)
 
-	path, err := saveCrystallizedSkill("checkout", "plain text body with no frontmatter at all", 0)
+	path, err := saveCrystallizedSkill("checkout", "", "plain text body with no frontmatter at all", 0)
 	if err != nil {
 		t.Fatalf("saveCrystallizedSkill: %v", err)
 	}

@@ -280,6 +280,9 @@ func runMemoryImport(cmd *cobra.Command) error {
 		if !memImportQuiet {
 			fmt.Fprintf(cmd.OutOrStdout(), "imported: %d new, %d updated, %d unchanged\n",
 				res.Inserted, res.Updated, res.Skipped)
+			for _, line := range res.Lines {
+				fmt.Fprintln(cmd.OutOrStdout(), line)
+			}
 		}
 		return nil
 	})

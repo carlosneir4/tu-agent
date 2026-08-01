@@ -29,10 +29,11 @@ var memorySaveCmd = &cobra.Command{
 		}
 		return withMemStore(repoRoot(), func(s *memory.Store) error {
 			obs, err := s.Upsert(memSaveTopic, memSaveContent, memory.UpsertOpts{
-				Scope:  memSaveScope,
-				Type:   memSaveType,
-				Source: memSaveSource,
-				Author: gitAuthor(),
+				Scope:      memSaveScope,
+				Type:       memSaveType,
+				Source:     memSaveSource,
+				Author:     gitAuthor(),
+				Supersedes: memSaveSupersedes,
 			})
 			if err != nil {
 				return err
@@ -49,17 +50,35 @@ var memoryListCmd = &cobra.Command{
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return withMemStore(repoRoot(), func(s *memory.Store) error {
-			obs, err := s.List()
+			var obs []memory.Observation
+			var err error
+			if memListIncludeArchived {
+				obs, err = s.ListIncludeArchived()
+			} else {
+				obs, err = s.List()
+			}
 			if err != nil {
 				return err
 			}
-			if len(obs) == 0 {
+			var hidden int
+			if !memListIncludeArchived {
+				if hidden, err = s.ArchivedHidden(0); err != nil {
+					return err
+				}
+			}
+			// A store that is ALL archived must still disclose the hidden count —
+			// checking hidden==0 too (not just len(obs)==0) keeps that disclosure
+			// from tripping the same early return an empty store takes.
+			if len(obs) == 0 && hidden == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "no observations stored")
 				return nil
 			}
 			stale := recallStale(s, obs)
 			for _, o := range obs {
 				printObservationLine(cmd.OutOrStdout(), o, stale[o.ID], memShowIDs)
+			}
+			if hidden > 0 {
+				fmt.Fprintf(cmd.OutOrStdout(), "%d archived matches hidden (--include-archived)\n", hidden)
 			}
 			return nil
 		})
@@ -72,7 +91,14 @@ var memorySearchCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return withMemStore(repoRoot(), func(s *memory.Store) error {
-			obs, total, err := s.Search(args[0], memSearchType, memSearchLimit)
+			var obs []memory.Observation
+			var total int
+			var err error
+			if memSearchIncludeArchived {
+				obs, total, err = s.SearchIncludeArchived(args[0], memSearchType, memSearchLimit)
+			} else {
+				obs, total, err = s.Search(args[0], memSearchType, memSearchLimit)
+			}
 			if err != nil {
 				return err
 			}
@@ -83,6 +109,15 @@ var memorySearchCmd = &cobra.Command{
 			stale := recallStale(s, obs)
 			for _, o := range obs {
 				printObservationLine(cmd.OutOrStdout(), o, stale[o.ID], memShowIDs)
+			}
+			if !memSearchIncludeArchived {
+				totalIncl, archErr := s.SearchTotalIncludeArchived(args[0], memSearchType)
+				if archErr != nil {
+					return archErr
+				}
+				if hidden := totalIncl - total; hidden > 0 {
+					fmt.Fprintf(cmd.OutOrStdout(), "%d archived matches hidden (--include-archived)\n", hidden)
+				}
 			}
 			if total > len(obs) {
 				fmt.Fprintf(cmd.OutOrStdout(), "showing %d of %d — refine the query or raise --limit\n", len(obs), total)
@@ -137,7 +172,10 @@ func showObservations(s *memory.Store, topicKey string) ([]memory.Observation, e
 // copy into link/relate/delete). The type sits in a fixed-width column so the
 // left edge stays aligned even when topic keys vary wildly in length. A positive
 // staleCount appends a marker that the note links to graph symbols that no
-// longer exist.
+// longer exist; an archived observation (only ever passed in here under
+// --include-archived — memory list/search exclude them by default) appends
+// archivedMarker's marker too, via the same rendering path mem_search/mem_show
+// use, so the wording matches across surfaces.
 func printObservationLine(w io.Writer, o memory.Observation, staleCount int, showID bool) {
 	key := o.TopicKey
 	if key == "" {
@@ -148,8 +186,11 @@ func printObservationLine(w io.Writer, o memory.Observation, staleCount int, sho
 		typ = "-"
 	}
 	marker := ""
+	if m := archivedMarker(o); m != "" {
+		marker += "  " + m
+	}
 	if staleCount > 0 {
-		marker = fmt.Sprintf("  ⚠stale:%d", staleCount)
+		marker += fmt.Sprintf("  ⚠stale:%d", staleCount)
 	}
 	prefix := ""
 	if showID {
