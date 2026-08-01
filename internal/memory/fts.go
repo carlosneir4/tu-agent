@@ -315,8 +315,10 @@ func ftsQuery(q string) string {
 // values for better matches, so ASC puts the best match first; updated_at
 // breaks ties newest-first. limit caps the returned rows (0 = uncapped); the
 // second return is the total match count before the cap so a caller can show
-// an honest "showing N of M" disclosure.
-func (s *Store) searchFTS(query, typeFilter string, limit int) ([]Observation, int, error) {
+// an honest "showing N of M" disclosure. includeArchived mirrors the
+// fallback path in Store.search: false excludes archived rows from both the
+// count and the result set.
+func (s *Store) searchFTS(query, typeFilter string, limit int, includeArchived bool) ([]Observation, int, error) {
 	if err := s.maybeRebuildFTS(); err != nil {
 		return nil, 0, fmt.Errorf("memory.Store.searchFTS: %w", err)
 	}
@@ -324,12 +326,15 @@ func (s *Store) searchFTS(query, typeFilter string, limit int) ([]Observation, i
 		FROM observations_fts
 		JOIN observations o ON o.id = observations_fts.id
 		WHERE observations_fts MATCH ? AND o.deleted_at IS NULL`
-	sql := `SELECT o.id, o.topic_key, o.scope, o.project, o.title, o.content,
-			o.type, o.source, o.revision, o.created_at, o.updated_at, o.author, o.sync_id, o.imported
+	sql := `SELECT ` + obsColumnsAliased + `
 		FROM observations_fts
 		JOIN observations o ON o.id = observations_fts.id
 		WHERE observations_fts MATCH ? AND o.deleted_at IS NULL`
 	args := []any{ftsQuery(query)}
+	if !includeArchived {
+		countSQL += ` AND o.archived_at = ''`
+		sql += ` AND o.archived_at = ''`
+	}
 	if typeFilter != "" {
 		countSQL += ` AND o.type = ?`
 		sql += ` AND o.type = ?`
@@ -353,4 +358,28 @@ func (s *Store) searchFTS(query, typeFilter string, limit int) ([]Observation, i
 		return nil, 0, fmt.Errorf("memory.Store.searchFTS: %w", err)
 	}
 	return out, total, nil
+}
+
+// searchTotalFTS is SearchTotalIncludeArchived's FTS-lane counterpart: a
+// count-only MATCH query (live and archived together) with no row fetch, so
+// computing the archived-hidden disclosure never pays for materializing
+// bodies it will discard.
+func (s *Store) searchTotalFTS(query, typeFilter string) (int, error) {
+	if err := s.maybeRebuildFTS(); err != nil {
+		return 0, fmt.Errorf("memory.Store.searchTotalFTS: %w", err)
+	}
+	countSQL := `SELECT count(*)
+		FROM observations_fts
+		JOIN observations o ON o.id = observations_fts.id
+		WHERE observations_fts MATCH ? AND o.deleted_at IS NULL`
+	args := []any{ftsQuery(query)}
+	if typeFilter != "" {
+		countSQL += ` AND o.type = ?`
+		args = append(args, typeFilter)
+	}
+	var total int
+	if err := s.db.QueryRow(countSQL, args...).Scan(&total); err != nil {
+		return 0, fmt.Errorf("memory.Store.searchTotalFTS: %w", err)
+	}
+	return total, nil
 }

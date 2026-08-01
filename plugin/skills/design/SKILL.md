@@ -244,6 +244,13 @@ Write the design as two artifacts, then hand off:
    - **forces** — the Step 2 facts and constraints that drove every choice
      above, so a future reader can tell whether a force has since changed.
 
+   If this decision supersedes an earlier ADR for the same area, pass the
+   prior note's topic to `mem_save`'s `supersedes` parameter instead of
+   writing "supersedes X" in the record — it links the two notes, archives
+   it when you authored it (a teammate's note gets the supersedes link only
+   and surfaces in memory doctor for their confirmation), and bumps the
+   revision.
+
 When the human is ready to proceed, hand off to `/tu-agent:tdd` seeded with
 the design doc you just wrote — the tdd skill's Step 1 (Analyst) already has a
 design-doc seeding path: point it at this design doc and it reads the doc,

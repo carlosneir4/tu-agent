@@ -1,14 +1,17 @@
 package main
 
 var (
-	memSaveTopic   string
-	memSaveContent string
-	memSaveType    string
-	memSaveSource  string
-	memSaveScope   string
-	memSearchType  string
-	memSearchLimit int
-	memShowIDs     bool
+	memSaveTopic             string
+	memSaveContent           string
+	memSaveType              string
+	memSaveSource            string
+	memSaveScope             string
+	memSaveSupersedes        []string
+	memSearchType            string
+	memSearchLimit           int
+	memShowIDs               bool
+	memSearchIncludeArchived bool
+	memListIncludeArchived   bool
 )
 
 var (
@@ -50,18 +53,23 @@ var memCrystallizeNudge bool
 
 var crystallizeProvider string
 
+var memCrystallizeName string
+
 func init() {
 	memorySaveCmd.Flags().StringVar(&memSaveTopic, "topic", "", "topic key for upsert, e.g. architecture/auth (required)")
 	memorySaveCmd.Flags().StringVar(&memSaveContent, "content", "", "observation content (required)")
 	memorySaveCmd.Flags().StringVar(&memSaveType, "type", "", "observation type label")
 	memorySaveCmd.Flags().StringVar(&memSaveSource, "source", "", "where the observation came from")
 	memorySaveCmd.Flags().StringVar(&memSaveScope, "scope", "", "scope: project (default, shared) or personal (local-only, not exported)")
+	memorySaveCmd.Flags().StringSliceVar(&memSaveSupersedes, "supersedes", nil, "topic keys this note replaces (each must already exist, or the whole save aborts); a victim you authored is auto-archived, a teammate's gets a supersedes link only")
 	memoryCmd.AddCommand(memorySaveCmd)
 	memoryListCmd.Flags().BoolVar(&memShowIDs, "ids", false, "show the observation ID (needed for link/relate/delete)")
+	memoryListCmd.Flags().BoolVar(&memListIncludeArchived, "include-archived", false, "also show archived (superseded) notes, marked with their supersession target")
 	memoryCmd.AddCommand(memoryListCmd)
 	memorySearchCmd.Flags().StringVar(&memSearchType, "type", "", "restrict to one observation type (bug-pattern|decision|architecture|testing|reference|gotcha|skill)")
 	memorySearchCmd.Flags().IntVar(&memSearchLimit, "limit", 20, "max results (0 = all)")
 	memorySearchCmd.Flags().BoolVar(&memShowIDs, "ids", false, "show the observation ID (needed for link/relate/delete)")
+	memorySearchCmd.Flags().BoolVar(&memSearchIncludeArchived, "include-archived", false, "also show archived (superseded) notes, marked with their supersession target")
 	memoryCmd.AddCommand(memorySearchCmd)
 	memoryCmd.AddCommand(memoryShowCmd)
 	memoryLinkCmd.Flags().StringVar(&memLinkFrom, "from", "", "source id (observation ID or graph node ID)")
@@ -85,6 +93,9 @@ func init() {
 	memoryDeleteCmd.Flags().StringVar(&memDeleteScope, "scope", "project", "scope of the observation")
 	memoryCmd.AddCommand(memoryRescopeCmd)
 	memoryCmd.AddCommand(memoryDeleteCmd)
+	memoryArchiveCmd.Flags().StringVar(&memArchiveScope, "scope", "project", "scope of the observation")
+	memoryArchiveCmd.Flags().StringVar(&memArchiveSupersededBy, "superseded-by", "", "topic key of the note that replaces this one (optional)")
+	memoryCmd.AddCommand(memoryArchiveCmd)
 	memoryReconcileCmd.Flags().IntVar(&memReconcileMin, "min", 5, "minimum notes for a cluster to be considered live")
 	memoryReconcileCmd.Flags().BoolVar(&memReconcileApply, "apply", false, "apply the reconcile (rebind/rename); absent = dry-run")
 	memoryReconcileCmd.Flags().StringVar(&memReconcileTopic, "topic", "", "selector: scope the apply to ONE orphan by topic key (e.g. skill/acme-orphan)")
@@ -97,8 +108,10 @@ func init() {
 	memoryCrystallizeCmd.Flags().IntVar(&memCrystallizeMin, "min", 5, "minimum notes for a cluster to be suggested")
 	memoryCrystallizeCmd.Flags().BoolVar(&memCrystallizeNudge, "nudge", false, "print a one-line summary only if clusters need crystallizing (for hooks)")
 	memoryCrystallizeCmd.Flags().StringVar(&crystallizeProvider, "provider", "", "provider override for CLI generation (claude|local)")
+	memoryCrystallizeCmd.Flags().StringVar(&memCrystallizeName, "name", "", "curated human-facing skill name (defaults to the cluster label when omitted)")
 	memoryCmd.AddCommand(memoryCrystallizeCmd)
 	memoryMaterializeCmd.Flags().BoolVar(&memMaterializeQuiet, "quiet", false, "suppress output (for hooks)")
 	memoryCmd.AddCommand(memoryMaterializeCmd)
+	memoryCmd.AddCommand(memoryDoctorCmd)
 	rootCmd.AddCommand(memoryCmd)
 }
