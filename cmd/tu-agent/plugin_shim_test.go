@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -21,18 +22,72 @@ func pluginShimPath(t *testing.T) string {
 	return path
 }
 
+// findBash returns a bash that can run a script addressed by a host path, or
+// skips the test. On Windows, "bash" on PATH is often the WSL launcher, which
+// cannot, so Git Bash is located next to git instead (<Git>\cmd\git.exe ->
+// <Git>\bin\bash.exe) — the same lookup plugin/bin/tu-agent.cmd does.
+func findBash(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		bash, err := exec.LookPath("bash")
+		if err != nil {
+			t.Skip("bash not on PATH")
+		}
+		return bash
+	}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not on PATH; cannot locate Git Bash")
+	}
+	bash := filepath.Join(filepath.Dir(git), "..", "bin", "bash.exe")
+	if _, err := os.Stat(bash); err != nil {
+		t.Skipf("Git Bash not found at %s", bash)
+	}
+	return bash
+}
+
 // TestPluginShimSyntax (@s1): the shim must remain valid bash after the
 // checksum-required fix lands. This is a guard, not the red target for this
 // stage — it passes today and must keep passing.
 func TestPluginShimSyntax(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("bash not on PATH")
-	}
+	bash := findBash(t)
 	path := pluginShimPath(t)
-	cmd := exec.Command("bash", "-n", path)
+	cmd := exec.Command(bash, "-n", filepath.ToSlash(path))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("bash -n %s failed: %v\n%s", path, err, out)
+	}
+}
+
+// TestPluginWindowsLauncher pins the Windows entry point: Windows cannot run
+// the extensionless bash shim, so the MCP command
+// (${CLAUDE_PLUGIN_ROOT}/bin/tu-agent) resolves to bin/tu-agent.cmd, which
+// must hand off to the shim beside it. The shim in turn must map Git Bash's
+// uname to the windows release asset.
+func TestPluginWindowsLauncher(t *testing.T) {
+	shim := pluginShimPath(t)
+	raw, err := os.ReadFile(shim + ".cmd")
+	if err != nil {
+		t.Fatalf("reading Windows launcher: %v", err)
+	}
+	launcher := string(raw)
+	for _, want := range []string{`%~dp0tu-agent`, `CLAUDE_CODE_GIT_BASH_PATH`, `%*`} {
+		if !strings.Contains(launcher, want) {
+			t.Errorf("tu-agent.cmd does not contain %q", want)
+		}
+	}
+
+	rawShim, err := os.ReadFile(shim)
+	if err != nil {
+		t.Fatalf("reading %s: %v", shim, err)
+	}
+	for _, want := range []string{"MINGW*", "tu-agent-windows-amd64.tar.gz"} {
+		if !strings.Contains(string(rawShim), want) {
+			t.Errorf("shim does not contain %q; Windows auto-install is broken", want)
+		}
+	}
+	if strings.Contains(string(rawShim), "\r\n") {
+		t.Error("shim has CRLF line endings; bash cannot run it (see .gitattributes)")
 	}
 }
 
@@ -145,7 +200,7 @@ func TestPluginShimInstallAbortsOnEmptyChecksum(t *testing.T) {
 		t.Fatal("install_binary no longer computes `want` via remote_sha — test assumptions stale")
 	}
 
-	mvRe := regexp.MustCompile(`\bmv\s+"\$\{tmp\}/tu-agent"\s+"\$INSTALL_BIN"`)
+	mvRe := regexp.MustCompile(`\bmv\s+"\$\{tmp\}/tu-agent(\$\{EXE\})?"\s+"\$INSTALL_BIN"`)
 	mvLoc := mvRe.FindStringIndex(body)
 	if mvLoc == nil {
 		t.Fatal("install_binary no longer moves the binary into $INSTALL_BIN — test assumptions stale")

@@ -2,6 +2,7 @@ package codegen
 
 import (
 	"regexp"
+	"strings"
 )
 
 // secretPathPattern matches file paths the secret-guard refuses to read or
@@ -12,20 +13,24 @@ const secretPathPattern = `(^|/)(\.env($|\.)|secrets/|\.ssh/|\.aws/|\.gnupg/|\.c
 var secretPathRe = regexp.MustCompile(secretPathPattern)
 
 // IsSecretPath reports whether a single file path is a secret/credential file.
+// Backslashes are treated as path separators so Windows paths
+// (C:\repo\.env) match the same rules as POSIX ones.
 func IsSecretPath(p string) bool {
-	return secretPathRe.MatchString(p)
+	return secretPathRe.MatchString(strings.ReplaceAll(p, `\`, "/"))
 }
 
 // secretCommandPattern matches a secret/credential path mentioned anywhere in a
 // Bash command (block-on-mention). Directory and key-name tokens match at a
 // shell-ish boundary (start, space, /, ~, quote, =); .env requires a
 // trailing path boundary so a commit message mentioning ".env" does not trip it.
-const secretCommandPattern = `(^|[\s/~"'=])(\.ssh/|\.aws/|\.gnupg/|\.config/gcloud/|secrets/|id_rsa|id_ed25519|id_ecdsa|\.env($|[./]))`
+// A backslash counts as a path separator too (Windows paths), except after
+// .env, where it would trip on an escaped quote (\".env\") in a message.
+const secretCommandPattern = `(^|[\s/\\~"'=])(\.ssh[/\\]|\.aws[/\\]|\.gnupg[/\\]|\.config[/\\]gcloud[/\\]|secrets[/\\]|id_rsa|id_ed25519|id_ecdsa|\.env($|[./]))`
 
 // secretCommandExtPattern matches .pem and .key file extensions with a trailing
 // path boundary (end-of-string, whitespace, or quote/slash) but no leading
 // boundary requirement, so extensions on arbitrary filenames are caught.
-const secretCommandExtPattern = `\.(pem|key)($|[\s"'/])`
+const secretCommandExtPattern = `\.(pem|key)($|[\s"'/\\])`
 
 // secretCommandRe and secretCommandExtRe are compiled once for CommandTouchesSecret.
 var (

@@ -43,6 +43,11 @@ jobs:
             goarch: amd64
             cc: gcc
             smoke: "true"
+          - runner: windows-latest # MinGW-w64 gcc is preinstalled on the runner
+            goos: windows
+            goarch: amd64
+            cc: gcc
+            smoke: "true"
     steps:
       - uses: actions/checkout@v5
 
@@ -57,15 +62,18 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CC: ${{ matrix.cc }}
+        shell: bash # Git Bash on the Windows runner; the default there is pwsh
         run: |
+          bin=tu-agent
+          if [ "${{ matrix.goos }}" = "windows" ]; then bin=tu-agent.exe; fi
           mkdir -p dist
           go build -tags sqlite_fts5 -trimpath \
             -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" \
-            -o dist/tu-agent ./cmd/tu-agent
+            -o "dist/${bin}" ./cmd/tu-agent
           if [ "${{ matrix.smoke }}" = "true" ]; then
-            ./dist/tu-agent version # smoke test: the binary runs on this platform
+            "./dist/${bin}" version # smoke test: the binary runs on this platform
           fi
-          tar -C dist -czf "tu-agent-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz" tu-agent
+          tar -C dist -czf "tu-agent-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz" "${bin}"
 
       - uses: actions/upload-artifact@v7
         with:
