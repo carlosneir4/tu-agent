@@ -24,8 +24,14 @@ set -euo pipefail
 
 RELEASE_REPO="${TU_AGENT_RELEASE_REPO:-carlosneir4/tu-agent}"
 RELEASE_BASE="${TU_AGENT_RELEASE_BASE:-https://github.com/${RELEASE_REPO}/releases/latest/download}"
+# Windows (Git Bash / MSYS / Cygwin): the binary carries a .exe suffix, both
+# inside the release archive and once installed.
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) EXE=".exe" ;;
+  *) EXE="" ;;
+esac
 INSTALL_DIR="${HOME}/.tu-agent/bin"
-INSTALL_BIN="${INSTALL_DIR}/tu-agent"
+INSTALL_BIN="${INSTALL_DIR}/tu-agent${EXE}"
 STAMP="${INSTALL_DIR}/.update-stamp"
 UPDATE_INTERVAL="${TU_AGENT_UPDATE_INTERVAL:-86400}"
 
@@ -54,6 +60,11 @@ asset_name() { # echo the release asset for this platform, or return 1
   case "$(uname -s)" in
     Darwin) goos=darwin ;;
     Linux) goos=linux ;;
+    MINGW* | MSYS* | CYGWIN*)
+      # Only an amd64 build is published; Windows on ARM runs it emulated.
+      printf 'tu-agent-windows-amd64.tar.gz'
+      return 0
+      ;;
     *) return 1 ;;
   esac
   case "$(uname -m)" in
@@ -70,6 +81,7 @@ tu-agent binary not found and could not be auto-installed.
 Install it manually: download the asset for your platform from
   https://github.com/${RELEASE_REPO}/releases
 and place it at ${INSTALL_BIN} (chmod +x), or build from a clone (make build).
+On Windows, run Claude Code with Git for Windows installed (the shim needs Git Bash).
 EOF
   exit 127
 }
@@ -104,12 +116,21 @@ install_binary() { # asset -> download + verify + install, record stamp. nonzero
     echo "tu-agent: checksum unavailable, refusing unverified install. Install manually: fetch ${asset} + SHA256SUMS from the Release and place at ${INSTALL_BIN}." >&2
     return 1
   fi
-  if ! tar -C "$tmp" -xzf "${tmp}/${asset}" tu-agent 2>/dev/null; then
+  if ! tar -C "$tmp" -xzf "${tmp}/${asset}" "tu-agent${EXE}" 2>/dev/null; then
     rm -rf "$tmp"
     return 1
   fi
   mkdir -p "$INSTALL_DIR"
-  mv "${tmp}/tu-agent" "$INSTALL_BIN"
+  # Windows cannot overwrite a running .exe (the MCP server holds it open) but
+  # can rename it, so move the old binary aside before installing the new one.
+  if [ -n "$EXE" ] && [ -e "$INSTALL_BIN" ]; then
+    rm -f "${INSTALL_BIN}.old" 2>/dev/null || true
+    mv -f "$INSTALL_BIN" "${INSTALL_BIN}.old" 2>/dev/null || true
+  fi
+  if ! mv "${tmp}/tu-agent${EXE}" "$INSTALL_BIN"; then
+    rm -rf "$tmp"
+    return 1
+  fi
   chmod +x "$INSTALL_BIN"
   rm -rf "$tmp"
   printf '%s %s\n' "$(date +%s)" "$want" >"$STAMP" 2>/dev/null || true

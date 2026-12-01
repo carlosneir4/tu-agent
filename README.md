@@ -76,6 +76,14 @@ no pinned version) refreshes it when a newer release ships. Opt out with
 (seconds, default 86400). The `tu-agent-graph` MCP server and the `/tu-agent:*`
 skills register automatically.
 
+**Windows:** supported natively (amd64). It requires
+[Git for Windows](https://git-scm.com/download/win): the shim and the plugin
+hooks are bash. The plugin ships a `tu-agent.cmd` launcher next to the shim
+that locates Git Bash and runs it (this is what starts the MCP server); set
+`CLAUDE_CODE_GIT_BASH_PATH` to `bash.exe` if Git is installed somewhere unusual.
+WSL's `bash` is not used. The binary installs to
+`%USERPROFILE%\.tu-agent\bin\tu-agent.exe`.
+
 Prefer not to auto-download? Build from source (`make build`) and place the
 binary at `~/.tu-agent/bin/tu-agent`, or point the shim at your own fork via
 `TU_AGENT_RELEASE_REPO`. See [SECURITY.md](SECURITY.md) for the trust model.

@@ -1,0 +1,8 @@
+# Keep LF endings in the working tree on every platform, even when Git for
+# Windows checks out with core.autocrlf=true (its default). Bash cannot run a
+# CRLF script — and the plugin shim (plugin/bin/tu-agent) is cloned onto users'
+# machines by the plugin marketplace — gofmt rejects CRLF Go files, and tests
+# compare file contents byte for byte.
+* text=auto eol=lf
+# cmd.exe scripts want CRLF.
+*.cmd text eol=crlf
