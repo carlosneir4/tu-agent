@@ -438,6 +438,9 @@ func TestIsSecretPath(t *testing.T) {
 		"./.env", ".env.local", "core/x.pem", "config/server.key",
 		"/home/u/.ssh/id_rsa", "/home/u/.ssh/id_ed25519", "/home/u/.aws/credentials",
 		"/home/u/.config/gcloud/access_tokens.db", "secrets/db.txt",
+		// Windows paths: backslash is a separator.
+		`C:\repo\.env`, `C:\Users\u\.ssh\id_rsa`, `C:\Users\u\.aws\credentials`,
+		`C:\repo\secrets\db.txt`, `C:\repo\certs\server.pem`,
 	} {
 		if !IsSecretPath(p) {
 			t.Errorf("IsSecretPath(%q) = false, want true", p)
@@ -445,6 +448,7 @@ func TestIsSecretPath(t *testing.T) {
 	}
 	for _, p := range []string{
 		"main.go", "README.md", "internal/env/config.go", "docs/keynote.md",
+		`C:\repo\main.go`, `C:\repo\internal\env\config.go`,
 	} {
 		if IsSecretPath(p) {
 			t.Errorf("IsSecretPath(%q) = true, want false", p)
@@ -457,6 +461,9 @@ func TestCommandTouchesSecret(t *testing.T) {
 		"cat ~/.ssh/id_rsa", "ls -la ~/.ssh/", "cat ~/.ssh/id_ed25519.pub",
 		"base64 .env", "cp ~/.aws/credentials /tmp", "cat ./secrets/db.txt",
 		"head config/tls.pem", "cat server.key",
+		// Windows paths: backslash is a separator.
+		`type C:\Users\u\.ssh\id_rsa`, `cat C:\repo\.env`, `cat C:\Users\u\.aws\credentials`,
+		`cat C:\repo\secrets\db.txt`, `cat "C:\certs\tls.pem"`,
 	} {
 		if !CommandTouchesSecret(c) {
 			t.Errorf("CommandTouchesSecret(%q) = false, want true", c)
@@ -465,6 +472,7 @@ func TestCommandTouchesSecret(t *testing.T) {
 	for _, c := range []string{
 		"go test ./...", "git commit -m \"add .env support\"", "cat README.md",
 		"ls -la internal/env/", "grep -r monkey .",
+		`git commit -m "add \".env\" support"`, `dir C:\repo\internal\env`,
 	} {
 		if CommandTouchesSecret(c) {
 			t.Errorf("CommandTouchesSecret(%q) = true, want false", c)

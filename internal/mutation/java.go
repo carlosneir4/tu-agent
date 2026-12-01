@@ -66,10 +66,13 @@ func JavaModuleDir(repoRoot, pkgDir string) string {
 				return dir
 			}
 		}
-		if dir == "." {
+		// parent == dir is the filesystem root: a rooted path that IsAbs does not
+		// flag (on Windows "/abs/x" has no drive letter) must still terminate.
+		parent := filepath.Dir(dir)
+		if dir == "." || parent == dir {
 			return "."
 		}
-		dir = filepath.Dir(dir)
+		dir = parent
 	}
 }
 
