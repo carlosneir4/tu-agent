@@ -28,12 +28,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-14 # Apple Silicon — native arm64
+          - runner: macos-latest # Apple Silicon — native arm64
             goos: darwin
             goarch: arm64
             cc: clang
             smoke: "true"
-          - runner: macos-14 # Apple Silicon — cross-compile amd64 (universal SDK)
+          - runner: macos-latest # Apple Silicon — cross-compile amd64 (universal SDK)
             goos: darwin
             goarch: amd64
             cc: clang -arch x86_64
