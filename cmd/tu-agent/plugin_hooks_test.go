@@ -65,7 +65,7 @@ func TestPluginHooksConfig(t *testing.T) {
 		{"PostToolUse", []string{"graph update"}},
 		{"SessionStart", []string{"graph update --quiet --announce", "memory import", "advise --nudge"}},
 		{"Stop", []string{"memory export"}},
-		{"SessionEnd", []string{"memory export"}},
+		{"SessionEnd", []string{"memory export", "hook session-usage"}},
 		{"UserPromptSubmit", []string{"hook prompt-submit"}},
 	}
 	for _, tc := range cases {

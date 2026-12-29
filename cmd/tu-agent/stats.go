@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -13,15 +14,33 @@ import (
 var statsLast int
 var statsInsights bool
 var statsFlow bool
+var statsUsage bool
+var statsSince string
 
 var statsCmd = &cobra.Command{
 	GroupID: "diagnostics",
 	Use:     "stats",
 	Short:   "Summarize token usage and cost from recent sessions",
 	Long: `Reads .tu-agent/logs/telemetry.jsonl and prints a summary of model calls,
-token usage, cost, and average latency grouped by provider.`,
+token usage, cost, and average latency grouped by provider.
+
+With --usage it reports what Claude Code itself consumed in this repo: tokens and
+estimated cost by model, skill and agent, from its local session transcripts.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		root := repoRoot()
+		if statsSince != "" && !statsUsage {
+			return fmt.Errorf("stats: --since needs --usage")
+		}
+		if statsUsage {
+			var since time.Time
+			if statsSince != "" {
+				var err error
+				if since, err = time.ParseInLocation("2006-01-02", statsSince, time.Local); err != nil {
+					return fmt.Errorf("stats: --since must look like 2026-01-31: %w", err)
+				}
+			}
+			return runStatsUsage(cmd.OutOrStdout(), root, since)
+		}
 		entries, err := stats.ReadEntries(telemetryPath(root))
 		if err != nil {
 			return fmt.Errorf("reading telemetry: %w", err)
@@ -73,6 +92,10 @@ func init() {
 		"limit to last N telemetry rows (0 = all)")
 	statsCmd.Flags().BoolVar(&statsInsights, "insights", false,
 		"print a measurement-observability report (tool usage, staleness, hooks) instead of cost")
+	statsCmd.Flags().BoolVar(&statsUsage, "usage", false,
+		"print Claude Code tokens and estimated cost by model, skill and agent")
+	statsCmd.Flags().StringVar(&statsSince, "since", "",
+		"with --usage: only sessions that ended on or after this date (YYYY-MM-DD)")
 	statsCmd.Flags().BoolVar(&statsFlow, "flow", false,
 		"print the per-feature tdd gate/review funnel instead of cost")
 }
@@ -126,7 +149,7 @@ func printFlow(s stats.FlowSummary) {
 
 // printInsights renders the deterministic --insights diagnostic report: tool
 // usage sorted by call volume, unused registered tools, mem_search zero-result
-// rate, graph staleness, and hook reliability. This is a CLI-only diagnostic
+// rate, skills invoked, graph staleness, and hook reliability. This is a CLI-only diagnostic
 // (documented §10 deviation — deterministic, no generative path) and is the
 // one place the CLI joins the telemetry aggregator with the registered MCP
 // tool list.
@@ -175,6 +198,24 @@ func printInsights(s stats.InsightsSummary) {
 	if ms, ok := s.Tools["mem_search"]; ok && ms.Calls > 0 {
 		fmt.Printf("\nmem_search zero-result rate: %.0f%% (%d/%d)\n",
 			100*float64(ms.ZeroResults)/float64(ms.Calls), ms.ZeroResults, ms.Calls)
+	}
+
+	fmt.Println("\nSkills invoked with a slash command:")
+	skills := make([]string, 0, len(s.Skills))
+	for name := range s.Skills {
+		skills = append(skills, name)
+	}
+	sort.Slice(skills, func(i, j int) bool {
+		if ci, cj := s.Skills[skills[i]], s.Skills[skills[j]]; ci != cj {
+			return ci > cj
+		}
+		return skills[i] < skills[j]
+	})
+	if len(skills) == 0 {
+		fmt.Println("  none")
+	}
+	for _, name := range skills {
+		fmt.Printf("  %-30s %6d\n", name, s.Skills[name])
 	}
 
 	fmt.Println("\nGraph staleness:")

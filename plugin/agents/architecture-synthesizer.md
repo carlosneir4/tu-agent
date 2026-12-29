@@ -15,8 +15,8 @@ knowledge block in CLAUDE.md.
   <description>` lines) and read any one with `get_concept <name>` (returns the
   full card, including its Key Files). There is no `.claude/skills/*/SKILL.md`
   concept tree to glob.
-- The graph (`graph.db`) — structure layer authoritative for file-level edges
-  and dependency direction; query it with the graph tools (`get_context`,
+- The graph (`graph.db`) — file-level edges and dependency direction. It can
+  miss edges, so never present an absent edge as proof of independence; query it with the graph tools (`get_context`,
   `get_impact`, `find_symbol`) or via CLI (`tu-agent graph context|impact
   <target>`). "A depends on B" = A calls/imports B.
 
@@ -66,12 +66,15 @@ stripped on write, so start the body at `# Architecture Overview`:
 
 ## Change-Impact Queries
 For file- or symbol-level precision beyond the domain-level Blast Radius above,
-query the graph (authoritative for structure — callers, dependents, tests):
+query the graph (callers, dependents, tests). A listed edge is real; a missing one
+proves nothing, so confirm "(none)" with a text search before a risky change:
 - If you have the graph tools:  get_context(<file-or-symbol>) (also get_impact, find_symbol)
 - Otherwise, via CLI:           tu-agent graph context <file-or-symbol>
                                 tu-agent graph impact  <symbol>
 get_context returns blast radius (dependents), the relevant concept card(s),
-conventions, and tests to run — pointers, not source.
+conventions, tests to run and related memory notes — pointers, not source.
+The domains are automatic groupings of files, so the lists above can be wider
+than the real impact of one change.
 ```
 
 If `set_architecture` is not in your tool list, reply

@@ -269,7 +269,7 @@ func runGraphImpact(target string, depth, maxResults int, cfg query.SurpriseConf
 		note = fmt.Sprintf("\n_(%d of these dependents are cycle-mates (co-coupled with `%s`); the rest are genuine downstream. The cyclic core has %d members.)_\n",
 			mates, targetID, len(core))
 	}
-	out := formatted + note + relatedKnowledgeSection(targetID, result.NodeIDs())
+	out := formatted + note + relatedKnowledgeSection(targetID, append(g.ScopeIDs(targetID), result.NodeIDs()...))
 	if disclosure != "" {
 		out = disclosure + "\n\n" + out
 	}
@@ -277,9 +277,9 @@ func runGraphImpact(target string, depth, maxResults int, cfg query.SurpriseConf
 }
 
 // relatedKnowledgeSection returns a "Related knowledge" markdown block listing
-// observations linked (via memory_relations) to the target or any affected node.
+// observations linked (via memory_relations) to the target or any of nodeIDs.
 // Best-effort: a missing memory store yields an empty string, never an error.
-func relatedKnowledgeSection(targetID string, affectedIDs []string) string {
+func relatedKnowledgeSection(targetID string, nodeIDs []string) string {
 	s, err := memory.Open(memoryDBPath(repoRoot()))
 	if err != nil {
 		return ""
@@ -289,7 +289,7 @@ func relatedKnowledgeSection(targetID string, affectedIDs []string) string {
 			slog.Warn("related knowledge: store close failed", "err", cerr)
 		}
 	}()
-	ids := append([]string{targetID}, affectedIDs...)
+	ids := append([]string{targetID}, nodeIDs...)
 	rels, err := s.RelationsTo(ids)
 	if err != nil || len(rels) == 0 {
 		return ""
@@ -347,7 +347,9 @@ func runGraphContext(target string, depth, maxResults int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out := query.FormatContext(res, maxResults)
+	// Only notes about the target itself: a dependent's notes are noise here, and
+	// get_impact already lists them.
+	out := query.FormatContext(res, maxResults) + relatedKnowledgeSection(targetID, g.ScopeIDs(targetID))
 	if disclosure != "" {
 		out = disclosure + "\n\n" + out
 	}

@@ -76,7 +76,7 @@ type TddConfig struct {
 }
 
 // TelemetryConfig selects how much telemetry the binary records locally.
-// Level is "minimal" (default) or "full". It never sends data anywhere.
+// Level is "full" (default) or "minimal". It never sends data anywhere.
 type TelemetryConfig struct {
 	Level string `yaml:"level"`
 }

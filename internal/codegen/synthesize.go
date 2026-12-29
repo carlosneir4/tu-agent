@@ -50,12 +50,15 @@ dependents for core members. For domains OUTSIDE the core, write "Changing
 
 ## Change-Impact Queries
 For file- or symbol-level precision beyond the domain-level Blast Radius above,
-query the graph (authoritative for structure — callers, dependents, tests):
+query the graph (callers, dependents, tests). A listed edge is real; a missing one
+proves nothing, so confirm "(none)" with a text search before a risky change:
 - If you have the graph tools:  get_context(<file-or-symbol>) (also get_impact, find_symbol)
 - Otherwise, via CLI:           tu-agent graph context <file-or-symbol>
                                 tu-agent graph impact  <symbol>
 get_context returns blast radius (dependents), the relevant concept card(s),
-conventions, and tests to run — pointers, not source.
+conventions, tests to run and related memory notes — pointers, not source.
+The domains are automatic groupings of files, so the lists above can be wider
+than the real impact of one change.
 
 Rules:
 - Use ONLY the domains and dependency edges provided. Invent nothing.

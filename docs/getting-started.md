@@ -96,7 +96,9 @@ memory current as you work:
 - **After every `Write`/`Edit`** the graph updates incrementally from the diff.
 - **At session start** the graph refreshes, teammates' memory is imported, and a
   short "graph ready (N nodes)" nudge is printed.
-- **At session end** your new memory notes are exported to a committable chunk.
+- **At session end** your new memory notes are exported to a committable chunk,
+  and the session's token totals are saved. `tu-agent stats --usage` shows them by
+  model, skill and agent.
 
 If a graph query ever contradicts what the code plainly shows, the index may be
 stale — run `/tu-agent:learn` to rebuild, then re-query.
@@ -110,6 +112,7 @@ stale — run `/tu-agent:learn` to rebuild, then re-query.
 | `.tu-agent/graph/graph.db` | The dependency graph + concept index (SQLite) | No (rebuildable) |
 | `.tu-agent/memory/memory.db` | Local memory database | No (gitignored) |
 | `.tu-agent/share/memory/chunks/*.jsonl.gz` | Per-author memory chunks (team sync) | **Yes** |
+| `.tu-agent/logs/` | Local usage log and token totals (no message text). Turn off with `telemetry.level: minimal` in `.tu-agent/config.yaml` | No (gitignored) |
 | `.tu-agent/rules/all.md` | Your repo-specific dev-flow rules | **Yes** |
 | `.claude/settings.json` | Hardened permissions + hooks | **Yes** |
 | `CLAUDE.md` | Knowledge block + protocol (managed section) + your own rules | **Yes** |

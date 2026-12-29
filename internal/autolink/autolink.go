@@ -1,10 +1,13 @@
 // Package autolink derives links between memory observations and graph nodes by
-// extracting type-like identifiers from note prose and resolving them against a
-// unique-name index. It depends on neither the memory nor the graph package: the
+// extracting code identifiers from note prose and resolving them against
+// unique-name indexes. It depends on neither the memory nor the graph package: the
 // caller supplies the index and persists the result.
 package autolink
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 // pascalCase matches a capitalized identifier of at least 3 runes. Method names
 // (lowercase first letter) and 1-2 char acronyms are deliberately excluded.
@@ -41,6 +44,45 @@ func Symbols(content string) []string {
 		}
 		seen[m] = true
 		out = append(out, m)
+	}
+	return out
+}
+
+// identifier matches a name, optionally qualified (Store.Open, self.queue).
+var identifier = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*`)
+
+// innerCase matches the lower-to-upper step inside camelCase and PascalCase.
+var innerCase = regexp.MustCompile(`[a-z0-9][A-Z]`)
+
+// FuncSymbols returns the deduplicated identifiers in content that read as
+// function names, in first-seen order. Prose is full of words that are also
+// function names (build, open, Detect), so a name counts only when its shape
+// says code (camelCase, snake_case, a qualified name) or the author marked it
+// as code: `build` or build().
+func FuncSymbols(content string) []string {
+	seen := make(map[string]bool)
+	var out []string
+	add := func(name string) {
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	shaped := func(name string) bool {
+		return strings.Contains(strings.Trim(name, "_"), "_") || innerCase.MatchString(name)
+	}
+	for _, loc := range identifier.FindAllStringIndex(content, -1) {
+		name := content[loc[0]:loc[1]]
+		called := loc[1] < len(content) && content[loc[1]] == '('
+		quoted := loc[0] > 0 && content[loc[0]-1] == '`' && (called || (loc[1] < len(content) && content[loc[1]] == '`'))
+		dot := strings.LastIndex(name, ".")
+		if called || quoted || dot >= 0 || shaped(name) {
+			add(name)
+		}
+		// The qualifier may be a package or a variable: try the last part too.
+		if last := name[dot+1:]; dot >= 0 && (called || quoted || shaped(last)) {
+			add(last)
+		}
 	}
 	return out
 }
