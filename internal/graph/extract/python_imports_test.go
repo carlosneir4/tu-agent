@@ -43,6 +43,10 @@ func TestResolvePython_imports(t *testing.T) {
 			"src/billing/tax/__init__.py":   "",
 			"src/billing/tax/rules.py":      "def rule():\n    pass\n",
 			"src/billing/tax/deep/local.py": "",
+			"src/acme/ledger/__init__.py":   "",
+			"src/acme/ledger/book.py":       "class Book:\n    pass\n",
+			"src/billing/dual.py":           "",
+			"src/billing/dual/__init__.py":  "",
 		}
 		for p, s := range extra {
 			files[p] = s
@@ -65,6 +69,8 @@ func TestResolvePython_imports(t *testing.T) {
 		{"relative module", "src/billing/app.py", "from . import invoice\n", "src/billing/invoice.py"},
 		{"relative parent", "src/billing/tax/app.py", "from ..invoice import compute\n", "src/billing/invoice.py"},
 		{"relative in __init__", "src/billing/tax/__init__.py", "from .rules import rule\n", "src/billing/tax/rules.py"},
+		{"namespace package under src", "tests/test_x.py", "from acme.ledger.book import Book\n", "src/acme/ledger/book.py"},
+		{"package over a module of the same name", "tests/test_x.py", "import billing.dual\n", "src/billing/dual/__init__.py"},
 		{"sibling script", "scripts/run.py", "import helper\n", "scripts/helper.py"},
 	}
 	for _, tc := range tests {
@@ -92,6 +98,12 @@ func TestResolvePython_importsThatMustNotLink(t *testing.T) {
 			"src/billing/__init__.py": "", "src/billing/json.py": "", "src/billing/app.py": "import json\n"}},
 		{"relative import above the repo", map[string]string{
 			"json.py": "", "app.py": "from ..json import loads\n"}},
+		{"stdlib name used in a namespace package", map[string]string{
+			"src/billing/json.py": "", "src/billing/app.py": "import json\n"}},
+		{"namespace part left out", map[string]string{
+			"src/acme/billing/__init__.py": "", "tests/test_x.py": "import billing\n"}},
+		{"__init__.py at the repo root", map[string]string{
+			"__init__.py": "", "pkg/__init__.py": "", "pkg/a.py": "import json\n"}},
 		{"two roots with the same module name", map[string]string{
 			"a/src/billing/__init__.py": "", "b/src/billing/__init__.py": "", "tests/test_x.py": "import billing\n"}},
 	}
@@ -128,6 +140,13 @@ func TestResolvePython_calls(t *testing.T) {
 		"src/billing/queue.py":    "class Queue:\n    def pop(self):\n        pass\n\n    def settle(self):\n        pass\n\n    def drain(self):\n        self.pop()\n\ndef build():\n    pass\n",
 		"src/other/build.py":      "def build():\n    pass\n",
 		"src/billing/user.py":     "from .queue import Queue\n\ndef use(q):\n    q.pop()\n",
+		"src/billing/rate.py":     "from .queue import RATE\n\ndef r(items):\n    items.pop()\n",
+		"src/billing/facade.py":   "from .queue import Queue\n",
+		"src/billing/via.py":      "from .facade import Queue\n\ndef v(q):\n    q.pop()\n",
+		"src/billing/cache.py":    "def update():\n    pass\n",
+		"src/billing/mod.py":      "from . import cache\n\ndef m(d):\n    cache.update()\n",
+		"src/billing/alias.py":    "from . import cache as c\n\ndef a(d):\n    c.update()\n",
+		"src/billing/dict.py":     "from . import cache\n\ndef n(d):\n    d.update()\n",
 		"src/billing/lists.py":    "def f(items):\n    items.pop()\n",
 		"src/billing/typed.py":    "def g(q):\n    q.settle()\n",
 		"src/billing/fn.py":       "from .queue import build\n\ndef h():\n    build()\n",
@@ -140,6 +159,11 @@ func TestResolvePython_calls(t *testing.T) {
 	}{
 		{"builtin method name without an import", "src/billing/lists.py::f", pop, false},
 		{"builtin method name backed by an import", "src/billing/user.py::use", pop, true},
+		{"builtin method name, only a constant imported", "src/billing/rate.py::r", pop, false},
+		{"builtin method name backed by a re-export", "src/billing/via.py::v", pop, true},
+		{"builtin name on the imported module", "src/billing/mod.py::m", "src/billing/cache.py::update", true},
+		{"builtin name on a renamed module", "src/billing/alias.py::a", "src/billing/cache.py::update", true},
+		{"builtin name on something else", "src/billing/dict.py::n", "src/billing/cache.py::update", false},
 		{"builtin method name in the same file", "src/billing/queue.py::Queue.drain", pop, true},
 		{"distinctive method name without an import", "src/billing/typed.py::g", "src/billing/queue.py::Queue.settle", true},
 		{"imported function", "src/billing/fn.py::h", "src/billing/queue.py::build", true},
@@ -149,5 +173,42 @@ func TestResolvePython_calls(t *testing.T) {
 		if _, ok := findEdge(edges, tc.from, tc.to, graph.EdgeCalls); ok != tc.want {
 			t.Errorf("%s: calls edge present = %v, want %v", tc.name, ok, tc.want)
 		}
+	}
+}
+
+// A re-exported base class must lead to its definition, or to nowhere: never to
+// an unrelated class that shares the name.
+func TestResolvePython_extendsThroughReexport(t *testing.T) {
+	const unrelated = "src/other/base.py::Base"
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"external class", map[string]string{"src/billing/__init__.py": "from vendor.models import Base\n"}, "external::vendor.models.Base"},
+		{"through two modules", map[string]string{
+			"src/billing/__init__.py": "from .api import Base\n", "src/billing/api.py": "from .core import Base\n",
+			"src/billing/core.py": "class Base:\n    pass\n"}, "src/billing/core.py::Base"},
+		{"wildcard", map[string]string{
+			"src/billing/__init__.py": "from .core import *\n", "src/billing/core.py": "class Base:\n    pass\n"}, "src/billing/core.py::Base"},
+		{"cycle", map[string]string{
+			"src/billing/__init__.py": "from .api import Base\n", "src/billing/api.py": "from billing import Base\n"}, ""},
+		{"built at run time", map[string]string{"src/billing/__init__.py": "Base = make()\n"}, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.files["src/other/base.py"] = "class Base:\n    pass\n"
+			tc.files["app/use.py"] = "from billing import Base\n\nclass Use(Base):\n    pass\n"
+			edges := resolvePy(t, tc.files)
+			if _, ok := findEdge(edges, "app/use.py::Use", unrelated, graph.EdgeExtends); ok {
+				t.Error("linked to an unrelated class of the same name")
+			}
+			if tc.want == "" {
+				return
+			}
+			if _, ok := findEdge(edges, "app/use.py::Use", tc.want, graph.EdgeExtends); !ok {
+				t.Errorf("no extends edge to %s", tc.want)
+			}
+		})
 	}
 }

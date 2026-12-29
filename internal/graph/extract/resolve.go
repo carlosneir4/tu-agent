@@ -20,6 +20,8 @@ type symbolTable struct {
 	testByName map[string][]string
 	// pyImported: Python file -> repo files it imports.
 	pyImported map[string]map[string]bool
+	// pyBound: Python file -> what each of its imports refers to.
+	pyBound map[string][]pyBinding
 	// pyInRepo: rewritten Python imports whose module is a repo file.
 	pyInRepo map[string]bool
 }
@@ -34,7 +36,7 @@ func buildSymbols(nodes []graph.Node, metas []graph.FileMeta) *symbolTable {
 		byPkg: map[string][]string{}, pkgOf: map[string]string{},
 		fileOf: map[string]string{}, methodsOf: map[string][]string{},
 		methByName: map[string][]string{}, testByName: map[string][]string{},
-		pyImported: map[string]map[string]bool{}, pyInRepo: map[string]bool{},
+		pyImported: map[string]map[string]bool{}, pyBound: map[string][]pyBinding{}, pyInRepo: map[string]bool{},
 	}
 	for _, n := range nodes {
 		st.fileOf[n.ID] = n.Path
@@ -172,7 +174,7 @@ func ResolveWithNodes(nodes []graph.Node, metas []graph.FileMeta, refs []graph.R
 		fromPath := pathOfID(r.FromID)
 		meta := metaByPath[fromPath]
 		guess := meta.Language != "python" || r.Recv == "" || !pyBuiltinMethods[r.Name]
-		for _, c := range resolveCall(st, meta, fromPath, r.Name, parentsOf, guess) {
+		for _, c := range resolveCall(st, meta, fromPath, r.Name, r.Recv, parentsOf, guess) {
 			add(graph.Edge{From: r.FromID, To: c.id, Kind: graph.EdgeCalls, Confidence: c.conf})
 		}
 	}
@@ -346,32 +348,47 @@ func resolvePyImports(st *symbolTable, metas []graph.FileMeta) []graph.FileMeta 
 	for _, m := range metas {
 		pkgOf[m.Path] = m.Package
 	}
+	bindings := &pyBindings{byFile: map[string][]pyBinding{}, defined: st.fileOf}
+	for _, m := range metas {
+		if m.Language != "python" {
+			continue
+		}
+		files := map[string]bool{}
+		for _, imp := range m.Imports {
+			file, symbol, ok := modules.resolve(m.Path, imp)
+			switch {
+			case ok:
+				files[file] = true
+				bindings.byFile[m.Path] = append(bindings.byFile[m.Path], pyBinding{file: file, symbol: symbol})
+			case !strings.HasPrefix(imp, "."):
+				bindings.byFile[m.Path] = append(bindings.byFile[m.Path], pyBinding{external: imp})
+			}
+		}
+		st.pyImported[m.Path] = files
+	}
+
 	out := make([]graph.FileMeta, len(metas))
 	copy(out, metas)
 	for i, m := range out {
 		if m.Language != "python" {
 			continue
 		}
-		files := map[string]bool{}
 		imports := make([]string, 0, len(m.Imports))
-		for _, imp := range m.Imports {
-			file, symbol, ok := modules.resolve(m.Path, imp)
-			if !ok {
-				if !strings.HasPrefix(imp, ".") {
-					imports = append(imports, imp)
-				}
+		for _, b := range bindings.byFile[m.Path] {
+			b = bindings.follow(b, map[pyBinding]bool{})
+			st.pyBound[m.Path] = append(st.pyBound[m.Path], b)
+			if b.file == "" {
+				imports = append(imports, b.external)
 				continue
 			}
-			files[file] = true
-			name := pkgOf[file]
-			if symbol != "" {
-				name += "." + symbol
+			name := pkgOf[b.file]
+			if b.symbol != "" {
+				name += "." + b.symbol
 			}
 			st.pyInRepo[name] = true
 			imports = append(imports, name)
 		}
 		out[i].Imports = imports
-		st.pyImported[m.Path] = files
 	}
 	return out
 }
@@ -405,7 +422,7 @@ func resolveClass(st *symbolTable, meta graph.FileMeta, fromPath, name string) [
 				return []candidate{{id, graph.ConfExact}}
 			}
 			if meta.Language == "python" && st.pyInRepo[imp] {
-				continue // re-exported by a repo module: look it up by name
+				return nil // known origin, unknown definition: a namesake would be wrong
 			}
 			// Named explicitly in imports but not in symbol table: it's external.
 			// Emit a stub candidate so the inheritance/import fact survives.
@@ -454,7 +471,7 @@ func isLoggerCall(recv, name string) bool {
 
 // resolveCall binds a call by method name. guess allows binding to a method that
 // is not visible from fromPath when few enough share the name.
-func resolveCall(st *symbolTable, meta graph.FileMeta, fromPath, name string, parentsOf map[string][]string, guess bool) []candidate {
+func resolveCall(st *symbolTable, meta graph.FileMeta, fromPath, name, recv string, parentsOf map[string][]string, guess bool) []candidate {
 	all := st.methByName[name]
 	if len(all) == 0 {
 		return nil
@@ -480,8 +497,11 @@ func resolveCall(st *symbolTable, meta graph.FileMeta, fromPath, name string, pa
 
 	visible := func(methodID string) bool {
 		mPath := st.fileOf[methodID]
-		if mPath == fromPath || st.pyImported[fromPath][mPath] {
+		if mPath == fromPath {
 			return true
+		}
+		if meta.Language == "python" {
+			return st.pyVisible(fromPath, methodID, recv, guess)
 		}
 		for _, id := range st.byPkg[meta.Package] {
 			if st.fileOf[id] == mPath {

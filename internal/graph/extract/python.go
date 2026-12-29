@@ -35,6 +35,15 @@ func ParsePython(relPath string, src []byte) (*FileFacts, error) {
 	isTest := isPyTestFile(relPath)
 	seen := map[string]bool{relPath: true}
 	walkPy(f, tree.RootNode(), src, relPath, "", relPath, seen, isTest)
+
+	// import billing.queue as q: a call on q is a call on billing.queue.
+	aliases := map[string]string{}
+	collectPyAliases(tree.RootNode(), src, aliases)
+	for i := range f.Refs {
+		if name, ok := aliases[f.Refs[i].Recv]; ok {
+			f.Refs[i].Recv = name
+		}
+	}
 	return f, nil
 }
 
@@ -229,6 +238,18 @@ func collectPyImport(f *FileFacts, node *tree_sitter.Node, src []byte, fromImpor
 			mod += "."
 		}
 		f.Meta.Imports = append(f.Meta.Imports, mod+nm)
+	}
+}
+
+func collectPyAliases(node *tree_sitter.Node, src []byte, out map[string]string) {
+	if node.Kind() == "aliased_import" {
+		if alias := node.ChildByFieldName("alias"); alias != nil {
+			out[alias.Utf8Text(src)] = pyDotted(node, src)
+		}
+		return
+	}
+	for i := uint(0); i < node.NamedChildCount(); i++ {
+		collectPyAliases(node.NamedChild(i), src, out)
 	}
 }
 
