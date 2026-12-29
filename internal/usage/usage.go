@@ -1,5 +1,6 @@
-// Package usage measures what Claude Code sessions consumed: tokens and
-// estimated cost by model, skill and agent. It reads the transcripts Claude Code
+// Package usage measures Claude Code sessions: what they consumed (tokens and
+// estimated cost by model, skill and agent) and where the model may have gone
+// wrong (see Signal). It reads the transcripts Claude Code
 // keeps locally and stores only the totals, never message text.
 //
 // The transcript format is internal to Claude Code and may change without
@@ -41,8 +42,9 @@ func (t *Tokens) add(o Tokens) {
 
 // Totals is the consumption of a group of replies.
 type Totals struct {
-	Replies int    `json:"replies"`
-	Tokens  Tokens `json:"tokens"`
+	Replies   int    `json:"replies"`
+	ToolCalls int    `json:"tool_calls"`
+	Tokens    Tokens `json:"tokens"`
 	// CostUSD is an estimate at list price. It leaves out Unpriced replies.
 	CostUSD  float64 `json:"cost_usd"`
 	Unpriced int     `json:"unpriced,omitempty"`
@@ -50,6 +52,7 @@ type Totals struct {
 
 func (t *Totals) add(o Totals) {
 	t.Replies += o.Replies
+	t.ToolCalls += o.ToolCalls
 	t.Tokens.add(o.Tokens)
 	t.CostUSD += o.CostUSD
 	t.Unpriced += o.Unpriced
@@ -68,12 +71,18 @@ type Row struct {
 	Totals
 }
 
+// summaryVersion changes when Summarize learns to read more, so that Sync redoes
+// older summaries while their transcripts still exist.
+const summaryVersion = 2
+
 // Session is the summary of one Claude Code session and its subagents.
 type Session struct {
+	Version    int       `json:"version"` // summaryVersion that wrote it
 	ID         string    `json:"id"`
 	Start      time.Time `json:"start"`
 	End        time.Time `json:"end"`
 	Rows       []Row     `json:"rows"`
+	Events     []Event   `json:"events,omitempty"`
 	Unreadable int       `json:"unreadable,omitempty"`
 }
 
@@ -86,9 +95,11 @@ type entry struct {
 	Skill            string    `json:"attributionSkill"`
 	Agent            string    `json:"attributionAgent"`
 	Message          struct {
-		ID    string `json:"id"`
-		Model string `json:"model"`
-		Usage *struct {
+		ID         string          `json:"id"`
+		Model      string          `json:"model"`
+		StopReason string          `json:"stop_reason"`
+		Content    json.RawMessage `json:"content"`
+		Usage      *struct {
 			Input         *int64 `json:"input_tokens"`
 			Output        *int64 `json:"output_tokens"`
 			CacheRead     int64  `json:"cache_read_input_tokens"`
@@ -138,7 +149,7 @@ func sources(transcript string) (files []string, changed time.Time, err error) {
 
 // Summarize reads a session transcript and those of its subagents.
 func Summarize(transcript string) (Session, error) {
-	s := Session{ID: strings.TrimSuffix(filepath.Base(transcript), ".jsonl")}
+	s := Session{Version: summaryVersion, ID: strings.TrimSuffix(filepath.Base(transcript), ".jsonl")}
 	files, _, err := sources(transcript)
 	if err != nil {
 		return Session{}, fmt.Errorf("usage.Summarize: %w", err)
@@ -178,10 +189,12 @@ func (s *Session) read(path string, subagent bool, rows map[Key]*Totals, seen ma
 
 	// Not a bufio.Scanner: a line with a large tool result has no upper bound.
 	r := bufio.NewReaderSize(f, 1<<20)
+	w := newWatcher()
 	for {
 		line, err := r.ReadBytes('\n')
-		if bytes.Contains(line, []byte(`"assistant"`)) {
-			s.addLine(line, subagent, rows, seen)
+		if bytes.Contains(line, []byte(`"assistant"`)) || bytes.Contains(line, []byte(`"is_error"`)) ||
+			bytes.Contains(line, []byte(interruptedPrefix)) {
+			s.addLine(line, subagent, rows, seen, w)
 		}
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -192,7 +205,20 @@ func (s *Session) read(path string, subagent bool, rows map[Key]*Totals, seen ma
 	}
 }
 
-func (s *Session) addLine(line []byte, subagent bool, rows map[Key]*Totals, seen map[string]bool) {
+// extend widens the session's dates to include t.
+func (s *Session) extend(t time.Time) {
+	if t.IsZero() {
+		return
+	}
+	if s.Start.IsZero() || t.Before(s.Start) {
+		s.Start = t
+	}
+	if t.After(s.End) {
+		s.End = t
+	}
+}
+
+func (s *Session) addLine(line []byte, subagent bool, rows map[Key]*Totals, seen map[string]bool, w *watcher) {
 	var e entry
 	if err := json.Unmarshal(line, &e); err != nil {
 		// Other line types may shape these fields differently, and a half-written
@@ -204,6 +230,10 @@ func (s *Session) addLine(line []byte, subagent bool, rows map[Key]*Totals, seen
 		if json.Unmarshal(line, &kind) == nil && kind.Type == "assistant" {
 			s.Unreadable++
 		}
+		return
+	}
+	if e.Type == "user" {
+		w.user(s, &e)
 		return
 	}
 	if e.Type != "assistant" || e.Message.Model == "<synthetic>" {
@@ -219,19 +249,20 @@ func (s *Session) addLine(line []byte, subagent bool, rows map[Key]*Totals, seen
 		s.Unreadable++
 		return
 	}
+	k := Key{Model: e.Message.Model, Skill: e.Skill, Agent: e.Agent}
+	if subagent && k.Agent == "" {
+		k.Agent = "(unnamed agent)"
+	}
+	if rows[k] == nil {
+		rows[k] = &Totals{}
+	}
+	rows[k].ToolCalls += w.reply(s, &e, k)
 	if seen[e.Message.ID] {
 		return
 	}
 	seen[e.Message.ID] = true
 
-	if !e.Timestamp.IsZero() {
-		if s.Start.IsZero() || e.Timestamp.Before(s.Start) {
-			s.Start = e.Timestamp
-		}
-		if e.Timestamp.After(s.End) {
-			s.End = e.Timestamp
-		}
-	}
+	s.extend(e.Timestamp)
 	t := Tokens{
 		Input: *u.Input, Output: *u.Output, CacheRead: u.CacheRead,
 		CacheWrite5m: u.CacheCreation.M5, CacheWrite1h: u.CacheCreation.H1,
@@ -239,18 +270,11 @@ func (s *Session) addLine(line []byte, subagent bool, rows map[Key]*Totals, seen
 	if rest := u.CacheWrite - t.CacheWrite5m - t.CacheWrite1h; rest > 0 {
 		t.CacheWrite5m += rest // no breakdown: assume the default cache
 	}
-	k := Key{Model: e.Message.Model, Skill: e.Skill, Agent: e.Agent}
-	if subagent && k.Agent == "" {
-		k.Agent = "(unnamed agent)"
-	}
 	reply := Totals{Replies: 1, Tokens: t}
 	if usd, ok := cost(k.Model, u.Speed, u.Geo, t); ok {
 		reply.CostUSD = usd
 	} else {
 		reply.Unpriced = 1
-	}
-	if rows[k] == nil {
-		rows[k] = &Totals{}
 	}
 	rows[k].add(reply)
 }
