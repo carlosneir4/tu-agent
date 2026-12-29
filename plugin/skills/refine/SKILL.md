@@ -50,15 +50,16 @@ Work through the changed hunks with these lenses, in order of payoff:
 
 ## Apply one at a time
 
-Each cleanup: smallest edit → suite green → next. Batched cleanups that end
+Each cleanup: smallest edit → the tests that cover it green → next. Batched cleanups that end
 red leave you bisecting your own polish. If a cleanup requires touching
 unchanged code beyond trivial call-site updates, downgrade it to a proposal.
 
 ## Report
 
 List what was simplified (one line each: lens + file), what was proposed as
-follow-up, and any bug found (reported, untouched). Then re-run the full
-verification once more — the pass ends green or it didn't happen.
+follow-up, and any bug found (reported, untouched). Run the full verification
+once, after the last edit, and report its result; if a full run already
+followed the last edit, use that one instead of repeating it.
 
 ## Rationalizations to refuse
 
