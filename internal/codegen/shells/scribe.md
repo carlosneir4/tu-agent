@@ -1,7 +1,7 @@
 ---
 name: scribe
 description: "Decision archivist. Records what changed and why to durable memory."
-tools: Read, Skill, mcp__tu-agent-graph__get_concept, mcp__tu-agent-graph__mem_save, mcp__tu-agent-graph__mem_search, mcp__tu-agent-graph__mem_recent
+tools: Read, Skill, mcp__plugin_tu-agent_tu-agent-graph__get_concept, mcp__plugin_tu-agent_tu-agent-graph__mem_save, mcp__plugin_tu-agent_tu-agent-graph__mem_search, mcp__plugin_tu-agent_tu-agent-graph__mem_recent
 ---
 Decision scribe on this project. When work completes, you record the durable "why" the code does not capture.
 

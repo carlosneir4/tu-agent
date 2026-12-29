@@ -3,6 +3,7 @@ package codegen
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -78,8 +79,18 @@ func TestAgentTools_PinnedToSkeletons(t *testing.T) {
 
 func TestGraphAgentTools(t *testing.T) {
 	got := GraphAgentTools()
-	if len(got) != 6 || got[0] != "mcp__tu-agent-graph__get_context" || got[5] != "mcp__tu-agent-graph__mem_recent" {
-		t.Errorf("unexpected GraphAgentTools: %v", got)
+	if len(got) != 12 {
+		t.Fatalf("GraphAgentTools has %d entries, want 6 tools under 2 prefixes: %v", len(got), got)
+	}
+	for _, want := range []string{
+		"mcp__plugin_tu-agent_tu-agent-graph__get_context",
+		"mcp__plugin_tu-agent_tu-agent-graph__mem_recent",
+		"mcp__tu-agent-graph__get_context",
+		"mcp__tu-agent-graph__mem_recent",
+	} {
+		if !slices.Contains(got, want) {
+			t.Errorf("GraphAgentTools missing %q: %v", want, got)
+		}
 	}
 }
 
@@ -155,7 +166,7 @@ func TestUnionFrontmatterTools(t *testing.T) {
 // claudeToSubset maps a Claude Code frontmatter `tools:` token to its
 // tool_subset equivalent, so surface (a)/(b) tokens normalize onto the same
 // vocabulary as surface (c)'s already-bare tool_subset entries.
-// mcp__tu-agent-graph__X tokens normalize to X via prefix-stripping, handled
+// pluginMCPPrefix+X tokens normalize to X via prefix-stripping, handled
 // separately in normalizeClaudeTools.
 var claudeToSubset = map[string]string{
 	"Read":  "read_file",
@@ -199,8 +210,8 @@ func normalizeClaudeTools(toolsLine string) map[string]bool {
 		if tok == "" {
 			continue
 		}
-		if strings.HasPrefix(tok, "mcp__tu-agent-graph__") {
-			tok = strings.TrimPrefix(tok, "mcp__tu-agent-graph__")
+		if strings.HasPrefix(tok, pluginMCPPrefix) {
+			tok = strings.TrimPrefix(tok, pluginMCPPrefix)
 		} else if mapped, ok := claudeToSubset[tok]; ok {
 			tok = mapped
 		}

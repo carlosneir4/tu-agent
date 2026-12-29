@@ -1,6 +1,6 @@
 ---
 name: learn
-description: Use when the user wants to build or refresh the project's knowledge index (tu-agent learn pipeline) inside Claude Code. Generates the concept index deterministically with the tu-agent binary into the graph store, writes one-line concept definitions, then synthesizes the architecture skill. Keywords - learn, concept index, project knowledge, tu-agent.
+description: Use when the user wants to build or refresh the project's knowledge index (tu-agent learn pipeline) inside Claude Code. Generates the concept index deterministically with the tu-agent binary into the graph store, writes one-line concept definitions, then synthesizes the architecture overview. Keywords - learn, concept index, project knowledge, tu-agent.
 ---
 
 # tu-agent learn (plugin orchestrator)
@@ -12,7 +12,7 @@ and the architecture synthesis dispatch.
 Concept cards live in the **graph store** (`graph.db`), not as `.claude/skills/`
 files. You read them with the `get_concept` MCP tool and write definitions with
 the `set_concept_definition` MCP tool (both provided by the bundled tu-agent-graph
-MCP server). The only skill written as a file is `architecture`.
+MCP server). The architecture overview lives there too, read with `get_architecture`.
 
 Define `TU="${CLAUDE_PLUGIN_ROOT}/bin/tu-agent"` and use it for every binary
 call below.
@@ -67,7 +67,7 @@ exposes the same operation.)
 
 Dispatch the `architecture-synthesizer` agent (no special prompt — it reads the
 concepts from the store via `get_concept` and queries the graph for structure,
-then writes `.claude/skills/architecture/SKILL.md`). If it reports FAILED, warn
+then stores the overview with `set_architecture`). If it reports FAILED, warn
 the user but do not abort: the concept cards in the store are the primary artifact.
 
 (There are no empty per-concept skill dirs to prune in this flow — concepts never
@@ -76,8 +76,8 @@ touch `.claude/skills/`.)
 ## Step 4: Report
 
 Summarize: concepts in the store (count + names), how many definitions you filled,
-whether architecture synthesis succeeded. The knowledge lives in `.tu-agent/graph.db`
-(concept cards + graph) plus the `architecture` skill — there is no `.claude/skills/`
+whether architecture synthesis succeeded. The knowledge lives in `.tu-agent/graph/graph.db`
+(concept cards, graph, and architecture overview) — there is no `.claude/skills/`
 concept tree to commit. Note that older repos may still have stale per-concept
 `.claude/skills/<name>/` dirs from before this flow; they are inert (nothing reads
 them) and can be removed with `git`.

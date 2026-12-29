@@ -875,7 +875,7 @@ func handleTestGaps(_ context.Context, _ *mcp.CallToolRequest, in testGapsInput)
 
 // getConceptInput holds the parameters for the get_concept tool.
 type getConceptInput struct {
-	Name string `json:"name" jsonschema:"concept card name; empty lists all concept names with descriptions"`
+	Name string `json:"name,omitempty" jsonschema:"concept card name; empty lists all concept names with descriptions"`
 }
 
 func handleGetConcept(_ context.Context, _ *mcp.CallToolRequest, in getConceptInput) (*mcp.CallToolResult, queryOutput, error) {

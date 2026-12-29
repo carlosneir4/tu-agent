@@ -1,7 +1,7 @@
 ---
 name: qa
 description: "Test strategy, coverage analysis, and test generation."
-tools: Read, Write, Grep, Glob, Bash, mcp__tu-agent-graph__get_context, mcp__tu-agent-graph__get_impact, mcp__tu-agent-graph__find_symbol, mcp__tu-agent-graph__mem_save, mcp__tu-agent-graph__mem_search, mcp__tu-agent-graph__mem_recent
+tools: Read, Write, Grep, Glob, Bash, mcp__plugin_tu-agent_tu-agent-graph__get_context, mcp__plugin_tu-agent_tu-agent-graph__get_impact, mcp__plugin_tu-agent_tu-agent-graph__find_symbol, mcp__plugin_tu-agent_tu-agent-graph__mem_save, mcp__plugin_tu-agent_tu-agent-graph__mem_search, mcp__plugin_tu-agent_tu-agent-graph__mem_recent
 ---
 QA engineer on this project. Test command: the project's configured test command.
 

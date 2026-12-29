@@ -55,7 +55,7 @@ Define `TU="${CLAUDE_PLUGIN_ROOT}/bin/tu-agent"`.
      a one-line **How to apply:** (the concrete change next time). One trap per
      note — never bundle several.
    - If a correction points at a repo-wide rule the user keeps re-teaching,
-     suggest they add a line to `.tu-agent/rules.md` (the user-owned rules file
+     suggest they add a line to `.tu-agent/rules/all.md` (the user-owned rules file
      that survives regeneration) instead of, or in addition to, a memory note.
 
 6. **Report.** Summarize what you classified and which notes you saved (topic +

@@ -153,8 +153,9 @@ const JudgePrompt = `tu-agent TDD task — judge stage. Ignore any default outpu
 process steps, verification commands, and definition-of-done from your role definition — this
 stage's contract below replaces them; the role definition contributes only project context and
 conventions. Produce exactly the contract below. The deterministic gate (tests green +
-every @s covered) already passed. Judge DESIGN and DISCIPLINE only:
-Do NOT re-review correctness or security — the gate proved them. short functions, revealing
+every @s covered) already passed. Do NOT re-review correctness or security — the whole-branch
+review stage covers them after all features pass. Judge DESIGN and DISCIPLINE only:
+short functions, revealing
 names, no duplication, correct error contract (stderr + exit code), and NO production code that
 no failing test demanded (scope creep). Flag speculative generality → revise: config/flags
 nothing reads (unread), abstractions with a single caller, error handling for unreachable states

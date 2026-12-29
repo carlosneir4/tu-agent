@@ -38,7 +38,7 @@ consequences stated.
 - Were this branch's decisions/gotchas captured? (A tdd run's scribe did it;
   ad-hoc work often didn't.) If not: `mem_save` the durable "why" now —
   `decision/<topic>`, one `gotcha` per trap.
-- If the project shares memory via git chunks (`.tu-agent/memory/chunks/`),
+- If the project shares memory via git chunks (`.tu-agent/share/memory/chunks/`),
   run `tu-agent memory export` and include the updated chunk in the branch —
   otherwise the team merges your code but not your reasons.
 

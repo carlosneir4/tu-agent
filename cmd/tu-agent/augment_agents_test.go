@@ -108,7 +108,7 @@ func TestAugmentAgents(t *testing.T) {
 	}
 
 	d2, _ := os.ReadFile(filepath.Join(dir, "planner.md"))
-	if !strings.Contains(string(d2), "tools: mcp__tu-agent-graph__get_context") {
+	if !strings.Contains(string(d2), "tools: mcp__plugin_tu-agent_tu-agent-graph__get_context") {
 		t.Errorf("planner tools line not created:\n%s", string(d2))
 	}
 
