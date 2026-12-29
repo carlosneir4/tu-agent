@@ -14,6 +14,8 @@ import (
 // ParsePython extracts FileFacts from one Python source file. Pure function.
 // Package is the dotted module path from the file path (pkg/mod.py -> pkg.mod),
 // so `from pkg.mod import C` (normalized to pkg.mod.C) resolves against byFQN.
+// Relative imports keep their dots (`from ..mod import C` is ..mod.C) and are
+// resolved with the rest of the repo in view, by pyModules.
 func ParsePython(relPath string, src []byte) (*FileFacts, error) {
 	parser := tree_sitter.NewParser()
 	defer parser.Close()
@@ -33,6 +35,15 @@ func ParsePython(relPath string, src []byte) (*FileFacts, error) {
 	isTest := isPyTestFile(relPath)
 	seen := map[string]bool{relPath: true}
 	walkPy(f, tree.RootNode(), src, relPath, "", relPath, seen, isTest)
+
+	// import billing.queue as q: a call on q is a call on billing.queue.
+	aliases := map[string]string{}
+	collectPyAliases(tree.RootNode(), src, aliases)
+	for i := range f.Refs {
+		if name, ok := aliases[f.Refs[i].Recv]; ok {
+			f.Refs[i].Recv = name
+		}
+	}
 	return f, nil
 }
 
@@ -143,7 +154,7 @@ func walkPyCalls(f *FileFacts, node *tree_sitter.Node, src []byte, fromID string
 			continue
 		case "call":
 			if nm := pyCallName(c, src); nm != "" {
-				f.Refs = append(f.Refs, graph.Ref{FromID: fromID, Kind: graph.EdgeCalls, Name: nm, Line: int(c.StartPosition().Row) + 1})
+				f.Refs = append(f.Refs, graph.Ref{FromID: fromID, Kind: graph.EdgeCalls, Name: nm, Recv: pyCallRecv(c, src), Line: int(c.StartPosition().Row) + 1})
 			}
 		}
 		walkPyCalls(f, c, src, fromID)
@@ -164,6 +175,25 @@ func pyCallName(call *tree_sitter.Node, src []byte) string {
 		}
 	}
 	return ""
+}
+
+// pyCallRecv is what a method is called on ("self", "self.items"), "<expr>" when
+// that is not a plain name, and "" for a bare function call.
+func pyCallRecv(call *tree_sitter.Node, src []byte) string {
+	fn := call.ChildByFieldName("function")
+	if fn == nil || fn.Kind() != "attribute" {
+		return ""
+	}
+	obj := fn.ChildByFieldName("object")
+	for n := obj; n != nil; n = n.ChildByFieldName("object") {
+		if n.Kind() == "identifier" {
+			return obj.Utf8Text(src)
+		}
+		if n.Kind() != "attribute" {
+			break
+		}
+	}
+	return "<expr>"
 }
 
 func pyBaseName(n *tree_sitter.Node, src []byte) string {
@@ -191,6 +221,9 @@ func collectPyImport(f *FileFacts, node *tree_sitter.Node, src []byte, fromImpor
 	mod := ""
 	if modNode != nil {
 		mod = pyDotted(modNode, src)
+		if modNode.Kind() == "relative_import" {
+			mod = strings.Join(strings.Fields(modNode.Utf8Text(src)), "")
+		}
 	}
 	for i := uint(0); i < node.NamedChildCount(); i++ {
 		c := node.NamedChild(i)
@@ -201,11 +234,22 @@ func collectPyImport(f *FileFacts, node *tree_sitter.Node, src []byte, fromImpor
 		if nm == "" {
 			continue
 		}
-		if mod != "" {
-			f.Meta.Imports = append(f.Meta.Imports, mod+"."+nm)
-		} else {
-			f.Meta.Imports = append(f.Meta.Imports, nm)
+		if mod != "" && !strings.HasSuffix(mod, ".") {
+			mod += "."
 		}
+		f.Meta.Imports = append(f.Meta.Imports, mod+nm)
+	}
+}
+
+func collectPyAliases(node *tree_sitter.Node, src []byte, out map[string]string) {
+	if node.Kind() == "aliased_import" {
+		if alias := node.ChildByFieldName("alias"); alias != nil {
+			out[alias.Utf8Text(src)] = pyDotted(node, src)
+		}
+		return
+	}
+	for i := uint(0); i < node.NamedChildCount(); i++ {
+		collectPyAliases(node.NamedChild(i), src, out)
 	}
 }
 
@@ -217,6 +261,8 @@ func pyDotted(n *tree_sitter.Node, src []byte) string {
 		if nm := n.ChildByFieldName("name"); nm != nil {
 			return pyDotted(nm, src)
 		}
+	case "wildcard_import":
+		return "*"
 	}
 	return ""
 }

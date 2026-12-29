@@ -13,7 +13,7 @@ import (
 
 // ExtractorVersion participates in the store's auto-rebuild check.
 // Bump whenever parsing or resolution output changes shape or semantics.
-const ExtractorVersion = "v8-graphql"
+const ExtractorVersion = "v9-python-imports"
 
 // FileFacts is everything the parse phase learns from one file.
 type FileFacts struct {
