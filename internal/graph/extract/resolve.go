@@ -18,6 +18,10 @@ type symbolTable struct {
 	methodsOf  map[string][]string
 	methByName map[string][]string
 	testByName map[string][]string
+	// pyImported: Python file -> repo files it imports.
+	pyImported map[string]map[string]bool
+	// pyInRepo: rewritten Python imports whose module is a repo file.
+	pyInRepo map[string]bool
 }
 
 func buildSymbols(nodes []graph.Node, metas []graph.FileMeta) *symbolTable {
@@ -30,6 +34,7 @@ func buildSymbols(nodes []graph.Node, metas []graph.FileMeta) *symbolTable {
 		byPkg: map[string][]string{}, pkgOf: map[string]string{},
 		fileOf: map[string]string{}, methodsOf: map[string][]string{},
 		methByName: map[string][]string{}, testByName: map[string][]string{},
+		pyImported: map[string]map[string]bool{}, pyInRepo: map[string]bool{},
 	}
 	for _, n := range nodes {
 		st.fileOf[n.ID] = n.Path
@@ -68,6 +73,7 @@ func buildSymbols(nodes []graph.Node, metas []graph.FileMeta) *symbolTable {
 // non-Go projects.
 func ResolveWithNodes(nodes []graph.Node, metas []graph.FileMeta, refs []graph.Ref, modulePath string) ([]graph.Edge, []graph.Node) {
 	st := buildSymbols(nodes, metas)
+	metas = resolvePyImports(st, metas)
 	metaByPath := map[string]graph.FileMeta{}
 	for _, m := range metas {
 		metaByPath[m.Path] = m
@@ -114,6 +120,9 @@ func ResolveWithNodes(nodes []graph.Node, metas []graph.FileMeta, refs []graph.R
 				}
 				continue
 			}
+			if m.Language == "python" {
+				continue // linked below, from pyImported
+			}
 			if pkg, ok := strings.CutSuffix(imp, ".*"); ok {
 				for _, id := range st.byPkg[pkg] {
 					add(graph.Edge{From: m.Path, To: st.fileOf[id], Kind: graph.EdgeImports, Confidence: graph.ConfExact})
@@ -123,6 +132,12 @@ func ResolveWithNodes(nodes []graph.Node, metas []graph.FileMeta, refs []graph.R
 			if id, ok := st.byFQN[imp]; ok {
 				add(graph.Edge{From: m.Path, To: st.fileOf[id], Kind: graph.EdgeImports, Confidence: graph.ConfExact})
 			}
+		}
+	}
+
+	for from, files := range st.pyImported {
+		for to := range files {
+			add(graph.Edge{From: from, To: to, Kind: graph.EdgeImports, Confidence: graph.ConfExact})
 		}
 	}
 
@@ -156,7 +171,8 @@ func ResolveWithNodes(nodes []graph.Node, metas []graph.FileMeta, refs []graph.R
 		}
 		fromPath := pathOfID(r.FromID)
 		meta := metaByPath[fromPath]
-		for _, c := range resolveCall(st, meta, fromPath, r.Name, parentsOf) {
+		guess := meta.Language != "python" || r.Recv == "" || !pyBuiltinMethods[r.Name]
+		for _, c := range resolveCall(st, meta, fromPath, r.Name, parentsOf, guess) {
 			add(graph.Edge{From: r.FromID, To: c.id, Kind: graph.EdgeCalls, Confidence: c.conf})
 		}
 	}
@@ -320,6 +336,46 @@ func ResolveWithNodes(nodes []graph.Node, metas []graph.FileMeta, refs []graph.R
 	return edges, stubNodes
 }
 
+// resolvePyImports records which repo files each Python file imports and returns
+// metas with those imports rewritten to the path-based names byFQN uses
+// (billing.invoice.Invoice -> src.billing.invoice.Invoice). Third-party imports
+// stay as written; the caller's slice is not modified.
+func resolvePyImports(st *symbolTable, metas []graph.FileMeta) []graph.FileMeta {
+	modules := newPyModules(metas)
+	pkgOf := make(map[string]string, len(metas))
+	for _, m := range metas {
+		pkgOf[m.Path] = m.Package
+	}
+	out := make([]graph.FileMeta, len(metas))
+	copy(out, metas)
+	for i, m := range out {
+		if m.Language != "python" {
+			continue
+		}
+		files := map[string]bool{}
+		imports := make([]string, 0, len(m.Imports))
+		for _, imp := range m.Imports {
+			file, symbol, ok := modules.resolve(m.Path, imp)
+			if !ok {
+				if !strings.HasPrefix(imp, ".") {
+					imports = append(imports, imp)
+				}
+				continue
+			}
+			files[file] = true
+			name := pkgOf[file]
+			if symbol != "" {
+				name += "." + symbol
+			}
+			st.pyInRepo[name] = true
+			imports = append(imports, name)
+		}
+		out[i].Imports = imports
+		st.pyImported[m.Path] = files
+	}
+	return out
+}
+
 type candidate struct {
 	id   string
 	conf graph.Confidence
@@ -347,6 +403,9 @@ func resolveClass(st *symbolTable, meta graph.FileMeta, fromPath, name string) [
 		if strings.HasSuffix(imp, "."+name) {
 			if id, ok := st.byFQN[imp]; ok {
 				return []candidate{{id, graph.ConfExact}}
+			}
+			if meta.Language == "python" && st.pyInRepo[imp] {
+				continue // re-exported by a repo module: look it up by name
 			}
 			// Named explicitly in imports but not in symbol table: it's external.
 			// Emit a stub candidate so the inheritance/import fact survives.
@@ -393,7 +452,9 @@ func isLoggerCall(recv, name string) bool {
 	return false
 }
 
-func resolveCall(st *symbolTable, meta graph.FileMeta, fromPath, name string, parentsOf map[string][]string) []candidate {
+// resolveCall binds a call by method name. guess allows binding to a method that
+// is not visible from fromPath when few enough share the name.
+func resolveCall(st *symbolTable, meta graph.FileMeta, fromPath, name string, parentsOf map[string][]string, guess bool) []candidate {
 	all := st.methByName[name]
 	if len(all) == 0 {
 		return nil
@@ -419,7 +480,7 @@ func resolveCall(st *symbolTable, meta graph.FileMeta, fromPath, name string, pa
 
 	visible := func(methodID string) bool {
 		mPath := st.fileOf[methodID]
-		if mPath == fromPath {
+		if mPath == fromPath || st.pyImported[fromPath][mPath] {
 			return true
 		}
 		for _, id := range st.byPkg[meta.Package] {
@@ -445,6 +506,9 @@ func resolveCall(st *symbolTable, meta graph.FileMeta, fromPath, name string, pa
 		if visible(id) {
 			vis = append(vis, id)
 		}
+	}
+	if len(vis) == 0 && !guess {
+		return nil
 	}
 	switch {
 	case len(vis) == 1:
