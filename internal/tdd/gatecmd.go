@@ -281,7 +281,7 @@ func RunGate(ctx context.Context, cfg config.Config, root, ticket, feature, cove
 			}
 		}
 		if len(pyFiles) > 0 {
-			if fb, reason := pyNewTestsRedReason(rep, pyFiles, out); fb != "" {
+			if fb, reason := pyNewTestsRedReason(root, rep, pyFiles, out); fb != "" {
 				return GateResult{OK: false, Feedback: fb, Reason: reason}, nil
 			}
 		}

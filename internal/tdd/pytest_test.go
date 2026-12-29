@@ -37,7 +37,7 @@ func TestPytestReportEnv(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("PYTEST_ADDOPTS", "-q")
 	got := pytestReportEnv(root)
-	want := `PYTEST_ADDOPTS=-q "--junitxml=` + filepath.ToSlash(root) + `/.tu-agent/test-results/pytest.xml" --continue-on-collection-errors`
+	want := `PYTEST_ADDOPTS=-q "--rootdir=` + filepath.ToSlash(root) + `" "--junitxml=` + filepath.ToSlash(root) + `/.tu-agent/test-results/pytest.xml" --continue-on-collection-errors`
 	if got != want {
 		t.Errorf("pytestReportEnv = %q, want %q", got, want)
 	}
@@ -45,6 +45,8 @@ func TestPytestReportEnv(t *testing.T) {
 
 func TestPyNewTestsRedReason(t *testing.T) {
 	const f = "tests/test_login.py"
+	root := t.TempDir()
+	helper := filepath.Join(resolvedRoot(root), "tests", "helpers.py")
 	collection := func(msg string) testresult.Case {
 		return testresult.Case{Name: "tests.test_login", Status: testresult.Error, Message: msg}
 	}
@@ -61,7 +63,16 @@ func TestPyNewTestsRedReason(t *testing.T) {
 		{"failing test is red", []string{f}, []testresult.Case{inModule(testresult.Fail)}, "", ""},
 		{"failing method in a test class is red", []string{f},
 			[]testresult.Case{{Class: "tests.test_login.TestLogin", Name: "test_a", Status: testresult.Fail}}, "", ""},
-		{"rootdir below the repo root still matches", []string{"services/api/" + f}, []testresult.Case{inModule(testresult.Fail)}, "", ""},
+		{"nested file is matched by its full path", []string{"services/api/" + f},
+			[]testresult.Case{{Class: "services.api.tests.test_login", Status: testresult.Fail}}, "", ""},
+		{"same-named file elsewhere does not count", []string{"services/worker/" + f},
+			[]testresult.Case{{Class: "services.api.tests.test_login", Status: testresult.Fail}}, "build_failed", "no result"},
+		{"missing test helper module is not red", []string{f},
+			[]testresult.Case{collection("E   ModuleNotFoundError: No module named 'tests.fakes'")}, "build_failed", "cannot be collected"},
+		{"missing name in a test helper is not red", []string{f},
+			[]testresult.Case{collection("E   ImportError: cannot import name 'fake' from 'tests.helpers' (unknown location)")}, "build_failed", "cannot be collected"},
+		{"helper imported by its bare name is not red", []string{f},
+			[]testresult.Case{collection("E   ImportError: cannot import name 'fake' from 'helpers' (" + helper + ")")}, "build_failed", "cannot be collected"},
 		{"missing module under test is red", []string{f},
 			[]testresult.Case{collection("Traceback:\nE   ModuleNotFoundError: No module named 'app.login'")}, "", ""},
 		{"missing name under test is red", []string{f},
@@ -79,7 +90,7 @@ func TestPyNewTestsRedReason(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fb, reason := pyNewTestsRedReason(testresult.Report{Cases: tt.cases}, tt.files, "sh: pytest: command not found")
+			fb, reason := pyNewTestsRedReason(root, testresult.Report{Cases: tt.cases}, tt.files, "sh: pytest: command not found")
 			if reason != tt.wantReason || (fb == "") != (tt.wantFeedback == "") || !strings.Contains(fb, tt.wantFeedback) {
 				t.Errorf("got (%q, %q), want reason %q and feedback containing %q", fb, reason, tt.wantReason, tt.wantFeedback)
 			}
@@ -92,11 +103,12 @@ func TestGateRedPythonDoesNotBypassJUnitProof(t *testing.T) {
 	root := t.TempDir()
 	writeFileT(t, root, "tests/test_a.py", "")
 	writeFileT(t, root, "src/test/java/com/acme/FooTest.java", "")
-	writeFileT(t, root, ".tu-agent/test-results/pytest.xml",
+	writeFileT(t, root, "canned.xml",
 		`<testsuites><testsuite><testcase classname="tests.test_a" name="test_a"><failure>assert 1 == 2</failure></testcase></testsuite></testsuites>`)
 	writeFileT(t, root, "target/surefire-reports/TEST-com.acme.FooTest.xml",
 		`<testsuite><testcase classname="com.acme.FooTest" name="testFoo"/></testsuite>`)
-	cfg := config.Config{Tdd: config.TddConfig{TestCommand: "false"}}
+	cfg := config.Config{Tdd: config.TddConfig{
+		TestCommand: "mkdir -p .tu-agent/test-results && cp canned.xml .tu-agent/test-results/pytest.xml; false"}}
 
 	res, err := RunGate(context.Background(), cfg, root, "", "a", "", "red",
 		"tests/test_a.py,src/test/java/com/acme/FooTest.java", "", ResolveTestRunner)
@@ -108,9 +120,27 @@ func TestGateRedPythonDoesNotBypassJUnitProof(t *testing.T) {
 	}
 }
 
-// TestGatePytestEndToEnd drives RED and GREEN against a real pytest. It is
-// skipped where pytest is not installed; set PYTEST_PYTHON to pick a Python.
-func TestGatePytestEndToEnd(t *testing.T) {
+// A run that never reaches pytest must not be judged by the previous report.
+func TestGateRedIgnoresPreviousPytestReport(t *testing.T) {
+	root := t.TempDir()
+	writeFileT(t, root, "tests/test_a.py", "")
+	writeFileT(t, root, ".tu-agent/test-results/pytest.xml",
+		`<testsuites><testsuite><testcase classname="tests.test_a" name="test_a"><failure>assert 1 == 2</failure></testcase></testsuite></testsuites>`)
+	cfg := config.Config{Tdd: config.TddConfig{TestCommand: "false"}}
+
+	res, err := RunGate(context.Background(), cfg, root, "", "a", "", "red", "tests/test_a.py", "", ResolveTestRunner)
+	if err != nil {
+		t.Fatalf("RunGate: %v", err)
+	}
+	if res.OK || !strings.Contains(res.Feedback, "no result") {
+		t.Errorf("want the stale report ignored, got %+v", res)
+	}
+}
+
+// pytestOrSkip returns a Python that has pytest, skipping the test without one.
+// Set PYTEST_PYTHON to pick a Python.
+func pytestOrSkip(t *testing.T) string {
+	t.Helper()
 	py := os.Getenv("PYTEST_PYTHON")
 	if py == "" {
 		py = "python3"
@@ -118,13 +148,43 @@ func TestGatePytestEndToEnd(t *testing.T) {
 	if err := exec.Command(py, "-m", "pytest", "--version").Run(); err != nil {
 		t.Skipf("pytest not available through %s: %v", py, err)
 	}
+	return filepath.ToSlash(py)
+}
+
+// Two services with equally named tests, and pytest run in only one of them.
+func TestGatePytestServiceDirectory(t *testing.T) {
+	py := pytestOrSkip(t)
+	root := t.TempDir()
+	const body = "def test_a():\n    assert 1 == 2\n"
+	writeFileT(t, root, "services/api/tests/test_a.py", body)
+	writeFileT(t, root, "services/worker/tests/test_a.py", body)
+	cfg := config.Config{Tdd: config.TddConfig{TestCommand: `cd services/api && "` + py + `" -m pytest`}}
+
+	for file, want := range map[string]bool{
+		"services/api/tests/test_a.py":    true,
+		"services/worker/tests/test_a.py": false,
+	} {
+		res, err := RunGate(context.Background(), cfg, root, "", "a", "", "red", file, "", ResolveTestRunner)
+		if err != nil {
+			t.Fatalf("RunGate(%s): %v", file, err)
+		}
+		if res.OK != want {
+			t.Errorf("%s: OK = %v, want %v (%+v)", file, res.OK, want, res)
+		}
+	}
+}
+
+// TestGatePytestEndToEnd drives RED and GREEN against a real pytest. It is
+// skipped where pytest is not installed.
+func TestGatePytestEndToEnd(t *testing.T) {
+	py := pytestOrSkip(t)
 	// A space in the path checks the quoting of the report option.
 	root := filepath.Join(t.TempDir(), "my repo")
 	writeFileT(t, root, "app/__init__.py", "")
 	writeFileT(t, root, "tests/test_cart.py",
 		"from app.cart import total\n\n\nclass TestTotal:\n    def test_sum(self):\n        assert total([1, 2]) == 3\n")
 	writeFileT(t, root, ".tu-agent/tdd/features/cart.feature", "@s1\nScenario: sum\n")
-	cfg := config.Config{Tdd: config.TddConfig{TestCommand: `"` + filepath.ToSlash(py) + `" -m pytest`}}
+	cfg := config.Config{Tdd: config.TddConfig{TestCommand: `"` + py + `" -m pytest`}}
 	gate := func(expect string) GateResult {
 		t.Helper()
 		res, err := RunGate(context.Background(), cfg, root, "", "cart", "@s1", expect, "tests/test_cart.py", ".tu-agent/tdd", ResolveTestRunner)

@@ -2,6 +2,7 @@ package tdd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/carlosneir4/tu-agent/internal/config"
+	"github.com/carlosneir4/tu-agent/internal/testresult"
 )
 
 // ResolveTestRunner builds the deterministic gate's TestRunner. Resolution:
@@ -18,9 +20,17 @@ import (
 func ResolveTestRunner(cfg config.Config, repoRoot string) (TestRunner, error) {
 	if cmd := strings.TrimSpace(cfg.Tdd.TestCommand); cmd != "" {
 		return func(ctx context.Context) (bool, string, error) {
+			// A report left by an earlier run must never speak for this one.
+			report := filepath.Join(repoRoot, testresult.PytestReportRel)
+			if err := os.Remove(report); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return false, "", fmt.Errorf("removing the previous pytest report: %w", err)
+			}
+			// pytest names tests relative to its root, so the working directory
+			// and the root it is given must be spelled the same way.
+			dir := resolvedRoot(repoRoot)
 			c := exec.CommandContext(ctx, "sh", "-c", cmd)
-			c.Dir = repoRoot
-			c.Env = append(os.Environ(), pytestReportEnv(repoRoot))
+			c.Dir = dir
+			c.Env = append(os.Environ(), pytestReportEnv(dir))
 			return runTestCmd(c)
 		}, nil
 	}

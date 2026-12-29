@@ -265,7 +265,7 @@ additionally proves each new test file red by running exactly its Test functions
 scoped to its package. For Python `tdd.test_command` must run pytest (directly
 or through a wrapper such as `uv run pytest`); the gate collects the report
 itself. A new Python test that cannot import the code under test counts as red;
-a syntax error in the test does not.
+a syntax error in the test or a missing test helper does not.
 
 Repeat up to 3 times:
 
