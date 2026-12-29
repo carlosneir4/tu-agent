@@ -13,7 +13,15 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    name: test ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash # Git Bash on the Windows runner; the default there is pwsh
     steps:
       - uses: actions/checkout@v5
 
@@ -22,9 +30,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # CGO is on by default on the ubuntu runner; tu-agent links mattn/go-sqlite3
+      # CGO is on by default (every runner has a C compiler); tu-agent links mattn/go-sqlite3
       # and compiles SQLite's FTS5 module via the sqlite_fts5 build tag.
+      # gofmt and lint give the same answer on every OS, so they run once.
       - name: gofmt
+        if: matrix.os == 'ubuntu-latest'
         run: |
           unformatted="$(gofmt -l .)"
           if [ -n "$unformatted" ]; then
@@ -34,10 +44,20 @@ jobs:
       - name: vet
         run: go vet -tags sqlite_fts5 ./...
 
+      # The Python TDD gate test drives a real pytest and skips without one.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: install pytest
+        run: python -m pip install pytest
+
       - name: test
+        env:
+          PYTEST_PYTHON: python
         run: go test -race -tags sqlite_fts5 ./...
 
       - name: lint
+        if: matrix.os == 'ubuntu-latest'
         uses: golangci/golangci-lint-action@v6
         with:
           version: v1.64.8

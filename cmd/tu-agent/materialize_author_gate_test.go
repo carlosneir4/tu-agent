@@ -93,7 +93,7 @@ func TestMaterializeAuthorGate_EmptyLocalIdentityFailsClosed(t *testing.T) {
 	runGitIn(t, dir, "init")
 	// Deliberately no `git config user.email` in the repo-local config.
 
-	t.Setenv("HOME", t.TempDir())
+	setTestHome(t, t.TempDir())
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
 

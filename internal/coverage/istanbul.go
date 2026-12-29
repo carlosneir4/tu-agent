@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 )
 
@@ -33,8 +34,10 @@ func ParseIstanbul(r io.Reader, repoRoot string) (Profile, error) {
 		if file == "" {
 			file = key
 		}
+		// Istanbul writes native paths; profile keys always use forward slashes.
+		file = filepath.ToSlash(file)
 		if repoRoot != "" {
-			file = strings.TrimPrefix(file, repoRoot+"/")
+			file = strings.TrimPrefix(file, filepath.ToSlash(repoRoot)+"/")
 		}
 		for id, stmt := range fc.StatementMap {
 			covered := fc.S[id] > 0

@@ -3,6 +3,7 @@ package tdd
 import (
 	"context"
 	"fmt"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -30,7 +31,7 @@ type Mutator func(ctx context.Context, t MutationTarget) MutationOutcome
 
 // MutationTargetFromContract resolves the gate's target from the craftsman's
 // first source artifact (Kind=="source"): language from the file extension,
-// directory from filepath.Dir. Returns false when there is no source artifact
+// slash-separated directory from the path. Returns false when there is no source artifact
 // or the first one's extension is unknown — the caller then skips the gate.
 func MutationTargetFromContract(c Contract) (MutationTarget, bool) {
 	for _, a := range c.Artifacts {
@@ -53,7 +54,7 @@ func MutationTargetFromArtifact(a Artifact) (MutationTarget, bool) {
 	if !ok {
 		return MutationTarget{}, false
 	}
-	return MutationTarget{Language: lang, Dir: filepath.Dir(a.Path)}, true
+	return MutationTarget{Language: lang, Dir: path.Dir(filepath.ToSlash(a.Path))}, true
 }
 
 func languageFromExt(ext string) (string, bool) {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -132,9 +133,9 @@ func tsDeclares(repoRoot, dir string) (vitest, jest bool) {
 	return has("vitest"), has("jest")
 }
 
-// parentDir returns dir's parent, collapsing to "." at the top.
+// parentDir returns the parent of the slash-separated dir, collapsing to "." at the top.
 func parentDir(dir string) string {
-	p := filepath.Dir(dir)
+	p := path.Dir(dir)
 	if p == dir {
 		return "."
 	}

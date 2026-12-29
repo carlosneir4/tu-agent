@@ -1,6 +1,7 @@
 package coverage
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,8 +46,13 @@ func TestGenerateTS_runsInPackageAndParses(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Istanbul coverage-final.json: one file, line 1 covered, line 2 not.
-	report := `{"packages/app/src/widget.ts":{"path":"` + filepath.Join(pkg, "src", "widget.ts") +
-		`","statementMap":{"0":{"start":{"line":1},"end":{"line":1}},"1":{"start":{"line":2},"end":{"line":2}}},"s":{"0":1,"1":0}}}`
+	// The path is JSON-encoded because a Windows path contains backslashes.
+	srcPath, err := json.Marshal(filepath.Join(pkg, "src", "widget.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := `{"packages/app/src/widget.ts":{"path":` + string(srcPath) +
+		`,"statementMap":{"0":{"start":{"line":1},"end":{"line":1}},"1":{"start":{"line":2},"end":{"line":2}}},"s":{"0":1,"1":0}}}`
 	if err := os.WriteFile(filepath.Join(pkg, "coverage", "coverage-final.json"), []byte(report), 0o644); err != nil {
 		t.Fatal(err)
 	}

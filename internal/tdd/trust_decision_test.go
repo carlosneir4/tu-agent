@@ -82,7 +82,7 @@ func TestTrustDecision_StoreIndependentBranches(t *testing.T) {
 // SaveTrust -> LoadStore round-trip (Component 2), so this also proves the two
 // components compose. No t.Parallel: t.Setenv forbids it.
 func TestTrustDecision_StoredHashIsPreviouslyConfirmed(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	setTestHome(t, t.TempDir())
 
 	const root = "/repo"
 	const cmd = "make test"

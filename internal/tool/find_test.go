@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -26,6 +27,9 @@ func TestFindTool_Metadata(t *testing.T) {
 }
 
 func TestFindTool_Run_Found(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the frozen standalone harness runs POSIX find; on Windows the wildcard is expanded before find sees it")
+	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(""), 0o644); err != nil {
 		t.Fatal(err)
