@@ -5,6 +5,7 @@ package query
 import (
 	"fmt"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -239,16 +240,25 @@ func (g *Graph) NodeByID(id string) (graph.Node, bool) {
 }
 
 // ScopeIDs returns the nodes that make up a target, sorted: for a file, every
-// node it holds; for a symbol, the symbol, its members and its file. An unknown
-// target yields nil.
+// node it holds; for a symbol, the symbol, its members and its file. A Go type
+// also has the methods declared in other files of its package. An unknown target
+// yields nil.
 func (g *Graph) ScopeIDs(target string) []string {
 	n, ok := g.nodes[target]
 	if !ok {
 		return nil
 	}
 	ids := []string{target}
+	dir := path.Dir(filepath.ToSlash(n.Path))
 	for id, m := range g.nodes {
-		if id == target || m.Path != n.Path {
+		if id == target {
+			continue
+		}
+		if m.Path != n.Path {
+			if n.Kind == graph.KindClass && n.Language == "go" && m.Language == "go" &&
+				strings.HasPrefix(m.Name, n.Name+".") && path.Dir(filepath.ToSlash(m.Path)) == dir {
+				ids = append(ids, id)
+			}
 			continue
 		}
 		if n.Kind == graph.KindFile || m.Kind == graph.KindFile || strings.HasPrefix(id, target+".") {

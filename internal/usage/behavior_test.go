@@ -98,6 +98,11 @@ func TestSignals_unverifiedClaim(t *testing.T) {
 		{"condition", []string{edit, say("end_turn", "I will merge once all tests pass.")}, false},
 		{"plan in Spanish", []string{edit, say("end_turn", "Te diré qué pruebas pasan.")}, false},
 		{"denial", []string{edit, say("end_turn", "I have not checked that tests pass.")}, false},
+		{"edit rejected after the run", []string{call("r1", "Bash", `{"command":"pytest -q"}`), edit, failed("e1", "The user doesn't want to proceed with this tool use."), say("end_turn", "All tests pass.")}, false},
+		{"run that failed", []string{edit, call("r1", "Bash", `{"command":"pytest -q"}`), failed("r1", "Exit code 1"), say("end_turn", "All tests pass.")}, false},
+		{"test command only printed", []string{edit, call("r1", "Bash", `{"command":"echo 'go test ./...' | cat"}`), say("end_turn", "All tests pass.")}, true},
+		{"printed, then run", []string{edit, call("r1", "Bash", `{"command":"echo 'go test' && go test ./..."}`), say("end_turn", "All tests pass.")}, false},
+		{"run inside another shell", []string{edit, call("r1", "Bash", `{"command":"bash -c 'go test ./...'"}`), say("end_turn", "All tests pass.")}, false},
 		{"no claim", []string{edit, say("end_turn", "I changed the parser.")}, false},
 	}
 	for _, tc := range tests {
@@ -118,6 +123,25 @@ func TestSignals_interruptionAndForks(t *testing.T) {
 	// What a fork copied before its own first reply belongs to the parent.
 	if got := signalsOf(t, failed("parent-call", "File does not exist."), interrupted); len(got) != 0 {
 		t.Errorf("signals = %v, want none", got)
+	}
+}
+
+func TestSignals_deniedRunProvesNothing(t *testing.T) {
+	got := signalsOf(t, call("e1", "Edit", `{"file_path":"/repo/a.go"}`), call("r1", "Bash", `{"command":"pytest -q"}`),
+		failed("r1", "Permission to use Bash has been denied."), say("end_turn", "All tests pass."))
+	if len(got) != 2 || got[0] != Blocked || got[1] != UnverifiedClaim {
+		t.Errorf("signals = %v, want [blocked unverified-claim]", got)
+	}
+}
+
+func TestSummarize_lastsUntilItsLatestEvent(t *testing.T) {
+	late := `{"type":"user","timestamp":"2026-01-03T00:10:00Z","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}`
+	s, err := Summarize(write(t, filepath.Join(t.TempDir(), "s.jsonl"), say("end_turn", "Working on it."), late))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := time.Date(2026, 1, 3, 0, 10, 0, 0, time.UTC); !s.End.Equal(want) {
+		t.Errorf("End = %v, want %v", s.End, want)
 	}
 }
 

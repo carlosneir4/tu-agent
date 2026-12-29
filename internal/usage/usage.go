@@ -114,23 +114,45 @@ type entry struct {
 	} `json:"message"`
 }
 
-// Summarize reads a session transcript and those of its subagents, which live in
-// a folder named after it.
-func Summarize(transcript string) (Session, error) {
-	s := Session{Version: summaryVersion, ID: strings.TrimSuffix(filepath.Base(transcript), ".jsonl")}
-	files := []string{transcript}
+// sources lists the files of a session, the transcript first and then those of
+// its subagents, which live in a folder named after it, and when the newest of
+// them changed.
+func sources(transcript string) (files []string, changed time.Time, err error) {
+	info, err := os.Stat(transcript)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	files, changed = []string{transcript}, info.ModTime()
 	subagents := filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents")
-	err := filepath.WalkDir(subagents, func(path string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(subagents, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if !d.IsDir() && filepath.Ext(path) == ".jsonl" {
-			files = append(files, path)
+		if d.IsDir() || filepath.Ext(path) != ".jsonl" {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		files = append(files, path)
+		if info.ModTime().After(changed) {
+			changed = info.ModTime()
 		}
 		return nil
 	})
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return Session{}, fmt.Errorf("usage.Summarize: subagents: %w", err)
+		return nil, time.Time{}, fmt.Errorf("subagents: %w", err)
+	}
+	return files, changed, nil
+}
+
+// Summarize reads a session transcript and those of its subagents.
+func Summarize(transcript string) (Session, error) {
+	s := Session{Version: summaryVersion, ID: strings.TrimSuffix(filepath.Base(transcript), ".jsonl")}
+	files, _, err := sources(transcript)
+	if err != nil {
+		return Session{}, fmt.Errorf("usage.Summarize: %w", err)
 	}
 
 	rows := map[Key]*Totals{}
@@ -183,6 +205,19 @@ func (s *Session) read(path string, subagent bool, rows map[Key]*Totals, seen ma
 	}
 }
 
+// extend widens the session's dates to include t.
+func (s *Session) extend(t time.Time) {
+	if t.IsZero() {
+		return
+	}
+	if s.Start.IsZero() || t.Before(s.Start) {
+		s.Start = t
+	}
+	if t.After(s.End) {
+		s.End = t
+	}
+}
+
 func (s *Session) addLine(line []byte, subagent bool, rows map[Key]*Totals, seen map[string]bool, w *watcher) {
 	var e entry
 	if err := json.Unmarshal(line, &e); err != nil {
@@ -227,14 +262,7 @@ func (s *Session) addLine(line []byte, subagent bool, rows map[Key]*Totals, seen
 	}
 	seen[e.Message.ID] = true
 
-	if !e.Timestamp.IsZero() {
-		if s.Start.IsZero() || e.Timestamp.Before(s.Start) {
-			s.Start = e.Timestamp
-		}
-		if e.Timestamp.After(s.End) {
-			s.End = e.Timestamp
-		}
-	}
+	s.extend(e.Timestamp)
 	t := Tokens{
 		Input: *u.Input, Output: *u.Output, CacheRead: u.CacheRead,
 		CacheWrite5m: u.CacheCreation.M5, CacheWrite1h: u.CacheCreation.H1,

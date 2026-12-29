@@ -71,13 +71,30 @@ type toolCall struct {
 
 // watcher finds signals in one transcript file, read in order.
 type watcher struct {
-	calls    map[string]toolCall // tool_use ID -> who called what
-	last     Key                 // who wrote the latest reply
-	replied  bool
-	untested bool // code was edited and nothing has checked it since
+	calls   map[string]toolCall // tool_use ID -> who called what
+	last    Key                 // who wrote the latest reply
+	replied bool
+	steps   []step          // code edits and checks, in order
+	undone  map[string]bool // tool_use IDs of the calls that never ran
 }
 
-func newWatcher() *watcher { return &watcher{calls: map[string]toolCall{}} }
+// step is a code edit, or a call that may have checked the code.
+type step struct {
+	id   string
+	edit bool
+}
+
+// untested reports whether code was edited and nothing has checked it since.
+func (w *watcher) untested() bool {
+	for i := len(w.steps) - 1; i >= 0; i-- {
+		if !w.undone[w.steps[i].id] {
+			return w.steps[i].edit
+		}
+	}
+	return false
+}
+
+func newWatcher() *watcher { return &watcher{calls: map[string]toolCall{}, undone: map[string]bool{}} }
 
 // reply reads one line of a reply. It returns the number of new tool calls.
 func (w *watcher) reply(s *Session, e *entry, k Key) int {
@@ -93,14 +110,15 @@ func (w *watcher) reply(s *Session, e *entry, k Key) int {
 			calls++
 			switch {
 			case (b.Name == "Edit" || b.Name == "Write") && codeFile.MatchString(b.Input.FilePath):
-				w.untested = true
-			case b.Name == "Agent" || b.Name == "Task" || testCommand.MatchString(b.Input.Command):
-				w.untested = false // a subagent may have run them: give the benefit of the doubt
+				w.steps = append(w.steps, step{b.ID, true})
+			case b.Name == "Agent" || b.Name == "Task" || runsTests(b.Input.Command):
+				// A subagent may have run them: give the benefit of the doubt.
+				w.steps = append(w.steps, step{b.ID, false})
 			}
 		case "text":
 			// Only the closing message of a turn: before it, a run may still come.
-			if w.untested && e.Message.StopReason == "end_turn" && claimsTestsPass(b.Text) {
-				s.Events = append(s.Events, Event{Key: k, Signal: UnverifiedClaim, Time: e.Timestamp})
+			if e.Message.StopReason == "end_turn" && w.untested() && claimsTestsPass(b.Text) {
+				s.record(Event{Key: k, Signal: UnverifiedClaim, Time: e.Timestamp})
 			}
 		}
 	}
@@ -117,13 +135,24 @@ func (w *watcher) user(s *Session, e *entry) {
 			if !ok {
 				continue
 			}
-			if sig := classify(call.name, resultText(b.Content)); sig != "" {
-				s.Events = append(s.Events, Event{Key: call.key, Signal: sig, Time: e.Timestamp, Tool: call.name})
+			text := resultText(b.Content)
+			if !strings.HasPrefix(strings.TrimSpace(text), "Exit code") {
+				w.undone[b.ToolUseID] = true // unlike a run that failed
+			}
+			if sig := classify(call.name, text); sig != "" {
+				s.record(Event{Key: call.key, Signal: sig, Time: e.Timestamp, Tool: call.name})
 			}
 		case b.Type == "text" && w.replied && strings.HasPrefix(b.Text, interruptedPrefix):
-			s.Events = append(s.Events, Event{Key: w.last, Signal: Interrupted, Time: e.Timestamp})
+			s.record(Event{Key: w.last, Signal: Interrupted, Time: e.Timestamp})
 		}
 	}
+}
+
+// record adds an event. A session lasts until its latest event, which can come
+// after the last reply.
+func (s *Session) record(e Event) {
+	s.Events = append(s.Events, e)
+	s.extend(e.Time)
 }
 
 const interruptedPrefix = "[Request interrupted by user"
@@ -192,11 +221,20 @@ var (
 
 	testCommand = regexp.MustCompile(`\b(go (test|vet|build)|pytest|unittest|tox|(npm|pnpm|yarn|bun)( run)? [\w:-]*(test|check)|jest|vitest|playwright test|node --test|mvnw?|gradlew?|cargo (test|check|nextest)|dotnet test|rspec|phpunit|ctest|make [\w-]*(test|check)|tdd gate|run[_-]?tests?)\b`)
 
+	// textCommand is a command that only handles text, with its arguments: it
+	// may mention a test command without running it.
+	textCommand = regexp.MustCompile(`(^|[;&|\n(])\s*(echo|printf|cat|grep|rg|git (commit|log|grep))\b("[^"]*"|'[^']*'|[^;&|\n"'])*`)
+
 	testsPass = regexp.MustCompile(`(?i)\b((all )?(the )?tests? (all )?(pass|passes|passed|are passing|are green)|test suite (passes|passed|is green)|(los tests|las pruebas|sus pruebas|la suite)( completa)? (pasan?|están? en verde))\b`)
 
 	// hedge is a word that turns the claim into a condition, a denial or a plan.
 	hedge = regexp.MustCompile(`(?i)(^|[\s¿(])(if|when|once|until|whether|which|not|no|si|cuando|hasta|qué|cuáles|para que|to make)\s`)
 )
+
+// runsTests reports whether a shell command runs tests, or at least compiles.
+func runsTests(command string) bool {
+	return testCommand.MatchString(textCommand.ReplaceAllString(command, "$1"))
+}
 
 // claimsTestsPass reports whether text states, as a fact, that tests pass.
 func claimsTestsPass(text string) bool {
