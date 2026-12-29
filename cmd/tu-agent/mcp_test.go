@@ -1005,3 +1005,35 @@ func TestHandleMemSavePersistsType(t *testing.T) {
 		t.Error("handleMemSave with an invalid type should return the store's validation error")
 	}
 }
+
+// Agents and skills are told to call get_concept with no name to list every
+// concept, so the served schema must not mark name as required.
+func TestMCP_getConceptWithoutNameListsConcepts(t *testing.T) {
+	t.Chdir(t.TempDir())
+	buildFixtureGraph(t)
+	st, err := openGraphStore()
+	if err != nil {
+		t.Fatalf("openGraphStore: %v", err)
+	}
+	if err := st.UpsertConcept(store.ConceptRow{Name: "shop", Description: "Sells widgets", Content: "card"}); err != nil {
+		t.Fatalf("UpsertConcept: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	ctx := t.Context()
+	clientT, serverT := mcp.NewInMemoryTransports()
+	srv := newMCPServer()
+	go func() { _ = srv.Run(ctx, serverT) }()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "v0"}, nil)
+	session, err := client.Connect(ctx, clientT, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer session.Close()
+
+	if got := callTool(t, session, "get_concept", map[string]any{}); !strings.Contains(got, "shop: Sells widgets") {
+		t.Errorf("get_concept without name = %q, want the concept list", got)
+	}
+}

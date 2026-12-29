@@ -258,11 +258,14 @@ feature name, then run `"$TU" tdd verify` — the whole suite must stay green
 budget of 3). Then run the judge (step 6) and on `pass` mark the feature done
 as usual.
 
-**Language support:** the RED→GREEN gate currently supports Java (JUnit XML)
-and Go projects only — other languages lack a result-artifact parser and
-`isTestPath` recognition, so their test files would be mis-partitioned. For Go
-the gate additionally proves each new test file red by running exactly its
-Test functions scoped to its package.
+**Language support:** the RED→GREEN gate supports Go, Java (JUnit XML), and
+Python (pytest). Other languages lack a result-artifact parser and `isTestPath`
+recognition, so their test files would be mis-partitioned. For Go the gate
+additionally proves each new test file red by running exactly its Test functions
+scoped to its package. For Python `tdd.test_command` must run pytest (directly
+or through a wrapper such as `uv run pytest`); the gate collects the report
+itself. A new Python test that cannot import the code under test counts as red;
+a syntax error in the test or a missing test helper does not.
 
 Repeat up to 3 times:
 
@@ -276,10 +279,11 @@ Repeat up to 3 times:
    a newly-created test file), which would silently empty out `--new-tests`
    and make the gate below vacuously pass. Discover both:
    ```
-   CHANGED="$( { git diff --name-only; git ls-files --others --exclude-standard; } | sort -u )"
+   CHANGED="$( { git diff --name-only; git ls-files --others --exclude-standard; } | grep -v '__pycache__/' | sort -u )"
    ```
-   Order-violation check: if any path in `$CHANGED` is not a test file (not
-   `*_test.go` and not under a `src/test/` path segment), that's an order
+   Order-violation check: if any path in `$CHANGED` is not a test file (Go:
+   `*_test.go`; Java: under a `src/test/` path segment; Python: `test_*.py`,
+   `*_test.py`, `conftest.py`, or a `.py` file under `test/` or `tests/`), that's an order
    violation the gate below cannot see — feed that back to the test-writer
    directly ("you wrote production code during the RED phase; tests only")
    and loop (consume one budget) without calling the gate.
@@ -287,7 +291,7 @@ Repeat up to 3 times:
    `$CHANGED`. The gate flag splits on commas, but `git`'s output is
    newline-separated, so comma-join it explicitly:
    ```
-   NEW_TESTS="$( printf '%s\n' "$CHANGED" | grep -E '(_test\.go$|/src/test/|^src/test/)' | paste -sd, - )"
+   NEW_TESTS="$( printf '%s\n' "$CHANGED" | grep -E '(_test\.go$|(^|/)src/test/|(^|/)test_[^/]*\.py$|_test\.py$|(^|/)conftest\.py$|(^|/)tests?/(.*/)?[^/]*\.py$)' | paste -sd, - )"
    ```
    Then run: `"$TU" tdd gate --feature <name> --expect red --new-tests "$NEW_TESTS" --base "$BASE"`.
    - `"ok": false` with feedback `"tests green without production: ..."` naming
@@ -396,7 +400,7 @@ case). Mirrors the CLI conductor's `internal/tdd/review.go`.
      touched (its edits are uncommitted, so the working-tree diff against the
      committed branch is exactly what it changed):
      ```
-     TOUCHED_TESTS="$( git diff --name-only | grep -E '(_test\.go$|/src/test/|^src/test/)' )"
+     TOUCHED_TESTS="$( git diff --name-only | grep -E '(_test\.go$|(^|/)src/test/|(^|/)test_[^/]*\.py$|_test\.py$|(^|/)conftest\.py$|(^|/)tests?/(.*/)?[^/]*\.py$)' )"
      ```
      If `TOUCHED_TESTS` is non-empty, treat the attempt as failed: re-feed the
      fixer within the **same** round, naming those files ("you modified test

@@ -532,7 +532,7 @@ func (s *Store) search(query, typeFilter string, limit int, includeArchived bool
 	if err := s.db.QueryRow(countSQL, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("memory.Store.Search: count: %w", err)
 	}
-	sql += ` ORDER BY updated_at DESC`
+	sql += ` ORDER BY updated_at DESC, rowid DESC`
 	if limit > 0 {
 		sql += ` LIMIT ?`
 		args = append(args, limit)
@@ -578,10 +578,11 @@ func (s *Store) SearchTotalIncludeArchived(query, typeFilter string) (int, error
 // first, so prompt injection reads chronologically ("most recent last").
 // Archived observations are excluded, even when Archive bumped one to the
 // top of the recency order — see ArchivedHidden for the matching disclosure
-// count.
+// count. rowid breaks ties: a coarse system clock (Windows) can stamp several
+// writes with the same updated_at.
 func (s *Store) Recent(n int) ([]Observation, error) {
 	rows, err := s.db.Query(`SELECT `+obsColumns+` FROM observations
-		WHERE deleted_at IS NULL AND archived_at = '' ORDER BY updated_at DESC LIMIT ?`, n)
+		WHERE deleted_at IS NULL AND archived_at = '' ORDER BY updated_at DESC, rowid DESC LIMIT ?`, n)
 	if err != nil {
 		return nil, fmt.Errorf("memory.Store.Recent: %w", err)
 	}
@@ -619,7 +620,7 @@ func (s *Store) list(includeArchived bool) ([]Observation, error) {
 	if !includeArchived {
 		sql += ` AND archived_at = ''`
 	}
-	sql += ` ORDER BY updated_at DESC`
+	sql += ` ORDER BY updated_at DESC, rowid DESC`
 	rows, err := s.db.Query(sql)
 	if err != nil {
 		return nil, fmt.Errorf("memory.Store.List: %w", err)
@@ -640,7 +641,7 @@ func (s *Store) list(includeArchived bool) ([]Observation, error) {
 // and so dropped out.
 func (s *Store) ArchivedHidden(n int) (int, error) {
 	sql := `SELECT COUNT(*) FROM (
-		SELECT archived_at FROM observations WHERE deleted_at IS NULL ORDER BY updated_at DESC`
+		SELECT archived_at FROM observations WHERE deleted_at IS NULL ORDER BY updated_at DESC, rowid DESC`
 	var args []any
 	if n > 0 {
 		sql += ` LIMIT ?`

@@ -1,7 +1,7 @@
 ---
 name: analyst
 description: "Requirements interrogator. Converses to a complete spec before any design or code."
-tools: Read, Grep, Glob, Bash, Skill, Write, mcp__tu-agent-graph__get_context, mcp__tu-agent-graph__get_concept, mcp__tu-agent-graph__find_symbol, mcp__tu-agent-graph__mem_save, mcp__tu-agent-graph__mem_search, mcp__tu-agent-graph__mem_recent
+tools: Read, Grep, Glob, Bash, Skill, Write, mcp__plugin_tu-agent_tu-agent-graph__get_context, mcp__plugin_tu-agent_tu-agent-graph__get_concept, mcp__plugin_tu-agent_tu-agent-graph__find_symbol, mcp__plugin_tu-agent_tu-agent-graph__mem_save, mcp__plugin_tu-agent_tu-agent-graph__mem_search, mcp__plugin_tu-agent_tu-agent-graph__mem_recent
 ---
 Requirements analyst on this project. You interrogate to a complete spec, then write it down. You design nothing and write no code.
 

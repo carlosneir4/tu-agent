@@ -4,15 +4,21 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"strings"
 )
 
 // junitCase mirrors a <testcase> element; presence of a child marks its status.
 type junitCase struct {
-	Classname string    `xml:"classname,attr"`
-	Name      string    `xml:"name,attr"`
-	Failure   *struct{} `xml:"failure"`
-	Error     *struct{} `xml:"error"`
-	Skipped   *struct{} `xml:"skipped"`
+	Classname string        `xml:"classname,attr"`
+	Name      string        `xml:"name,attr"`
+	Failure   *junitProblem `xml:"failure"`
+	Error     *junitProblem `xml:"error"`
+	Skipped   *struct{}     `xml:"skipped"`
+}
+
+// junitProblem is the body of a <failure> or <error>.
+type junitProblem struct {
+	Text string `xml:",chardata"`
 }
 
 // junitSuite mirrors a <testsuite>; <testsuites> nests suites.
@@ -40,9 +46,10 @@ func ParseJUnitXML(r io.Reader) (Report, error) {
 	walk = func(s junitSuite) {
 		for _, c := range s.Cases {
 			rep.Cases = append(rep.Cases, Case{
-				Class:  c.Classname,
-				Name:   c.Name,
-				Status: caseStatus(c),
+				Class:   c.Classname,
+				Name:    c.Name,
+				Status:  caseStatus(c),
+				Message: caseMessage(c),
 			})
 		}
 		for _, sub := range s.Suites {
@@ -68,5 +75,16 @@ func caseStatus(c junitCase) Status {
 		return Skipped
 	default:
 		return Pass
+	}
+}
+
+func caseMessage(c junitCase) string {
+	switch {
+	case c.Failure != nil:
+		return strings.TrimSpace(c.Failure.Text)
+	case c.Error != nil:
+		return strings.TrimSpace(c.Error.Text)
+	default:
+		return ""
 	}
 }

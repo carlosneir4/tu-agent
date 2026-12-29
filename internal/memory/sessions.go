@@ -81,7 +81,7 @@ func (s *Store) endSession(id, project, summary string) (Session, error) {
 func (s *Store) composeSummary(start, end time.Time) string {
 	rows, err := s.db.Query(`SELECT topic_key, title FROM observations
 		WHERE deleted_at IS NULL AND created_at >= ? AND created_at <= ?
-		ORDER BY created_at DESC, id DESC LIMIT 10`,
+		ORDER BY created_at DESC, rowid DESC LIMIT 10`,
 		start.Format(timeFormat), end.Format(timeFormat))
 	if err != nil {
 		return "(no observations recorded)"
@@ -111,7 +111,7 @@ func (s *Store) activeSession(project string) (Session, bool, error) {
 	var sess Session
 	var started string
 	err := s.db.QueryRow(`SELECT id, project, started_at FROM sessions
-		WHERE project = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1`, project).
+		WHERE project = ? AND ended_at IS NULL ORDER BY started_at DESC, rowid DESC LIMIT 1`, project).
 		Scan(&sess.ID, &sess.Project, &started)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, false, nil
@@ -127,7 +127,7 @@ func (s *Store) activeSession(project string) (Session, bool, error) {
 func (s *Store) LastSummary(project string) (string, error) {
 	var summary string
 	err := s.db.QueryRow(`SELECT summary FROM sessions
-		WHERE project = ? AND ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT 1`, project).Scan(&summary)
+		WHERE project = ? AND ended_at IS NOT NULL ORDER BY ended_at DESC, rowid DESC LIMIT 1`, project).Scan(&summary)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -143,7 +143,7 @@ func (s *Store) SessionList(project string, n int) ([]Session, error) {
 		n = 10
 	}
 	rows, err := s.db.Query(`SELECT id, project, started_at, ended_at, summary FROM sessions
-		WHERE project = ? ORDER BY started_at DESC, id DESC LIMIT ?`, project, n)
+		WHERE project = ? ORDER BY started_at DESC, rowid DESC LIMIT ?`, project, n)
 	if err != nil {
 		return nil, fmt.Errorf("memory.Store.SessionList: %w", err)
 	}

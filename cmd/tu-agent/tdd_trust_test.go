@@ -11,6 +11,15 @@ import (
 	"github.com/carlosneir4/tu-agent/internal/tdd"
 )
 
+// setTestHome points os.UserHomeDir at home on every platform: it reads HOME on
+// Unix and USERPROFILE on Windows. Setting only HOME would let a test on Windows
+// write to the developer's real home directory.
+func setTestHome(t *testing.T, home string) {
+	t.Helper()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+}
+
 // newTrustRepo builds a temp repo whose autogen test command is deterministic
 // ("go test ./..." for a bare go.mod) and points tdd.TrustPath() into a fresh
 // temp HOME. It returns the repo dir and the resolved trust.json path.
@@ -28,7 +37,7 @@ func newTrustRepo(t *testing.T) (repo, storePath string) {
 		t.Fatalf("autogen precondition: got %q, want %q", got, "go test ./...")
 	}
 
-	t.Setenv("HOME", t.TempDir())
+	setTestHome(t, t.TempDir())
 	p, err := tdd.TrustPath()
 	if err != nil {
 		t.Fatalf("TrustPath: %v", err)

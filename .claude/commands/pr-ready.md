@@ -5,9 +5,9 @@ description: Prepare the current branch for a pull request. Runs linting, tests,
 
 Run the following steps in order and report the result of each:
 
-1. `go vet ./...`
-2. `golangci-lint run ./...`
-3. `go test ./... -race -coverprofile=coverage.out -timeout 120s`
+1. `go vet -tags sqlite_fts5 ./...`
+2. `golangci-lint run --build-tags sqlite_fts5 ./...`
+3. `go test -tags sqlite_fts5 ./... -race -coverprofile=coverage.out -timeout 120s`
 4. `go tool cover -func=coverage.out | tail -1`
 5. `git log main..HEAD --oneline`
 6. `git diff main --stat`

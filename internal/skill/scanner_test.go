@@ -74,16 +74,16 @@ func TestSearchPaths(t *testing.T) {
 	if len(paths) != 4 {
 		t.Fatalf("expected 4 paths, got %d", len(paths))
 	}
-	if paths[0] != "/home/user/.claude/skills" {
+	if paths[0] != filepath.FromSlash("/home/user/.claude/skills") {
 		t.Errorf("path[0]: got %q", paths[0])
 	}
-	if paths[1] != "/home/user/.tu-agent/skills" {
+	if paths[1] != filepath.FromSlash("/home/user/.tu-agent/skills") {
 		t.Errorf("path[1]: got %q", paths[1])
 	}
-	if paths[2] != "/repo/.claude/skills" {
+	if paths[2] != filepath.FromSlash("/repo/.claude/skills") {
 		t.Errorf("path[2]: got %q", paths[2])
 	}
-	if paths[3] != "/repo/.tu-agent/skills" {
+	if paths[3] != filepath.FromSlash("/repo/.tu-agent/skills") {
 		t.Errorf("path[3]: got %q", paths[3])
 	}
 }
@@ -93,10 +93,10 @@ func TestSearchPaths_EmptyHome(t *testing.T) {
 	if len(paths) != 2 {
 		t.Fatalf("expected 2 paths when home is empty, got %d", len(paths))
 	}
-	if paths[0] != "/repo/.claude/skills" {
+	if paths[0] != filepath.FromSlash("/repo/.claude/skills") {
 		t.Errorf("path[0]: got %q", paths[0])
 	}
-	if paths[1] != "/repo/.tu-agent/skills" {
+	if paths[1] != filepath.FromSlash("/repo/.tu-agent/skills") {
 		t.Errorf("path[1]: got %q", paths[1])
 	}
 }

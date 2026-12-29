@@ -12,11 +12,11 @@ import (
 // drift test.
 func AgentTools(role string) (string, bool) {
 	const (
-		developer        = "Read, Write, Edit, Grep, Glob, Bash, Skill, mcp__tu-agent-graph__get_context, mcp__tu-agent-graph__get_impact, mcp__tu-agent-graph__find_symbol, mcp__tu-agent-graph__mem_save, mcp__tu-agent-graph__mem_search, mcp__tu-agent-graph__mem_recent"
-		qa               = "Read, Write, Grep, Glob, Bash, mcp__tu-agent-graph__get_context, mcp__tu-agent-graph__get_impact, mcp__tu-agent-graph__find_symbol, mcp__tu-agent-graph__mem_save, mcp__tu-agent-graph__mem_search, mcp__tu-agent-graph__mem_recent"
-		design           = "Read, Grep, Glob, Bash, Skill, Write, mcp__tu-agent-graph__get_context, mcp__tu-agent-graph__get_impact, mcp__tu-agent-graph__find_symbol, mcp__tu-agent-graph__mem_save, mcp__tu-agent-graph__mem_search, mcp__tu-agent-graph__mem_recent"
-		review           = "Read, Grep, Glob, Bash, Skill, Write, mcp__tu-agent-graph__get_context, mcp__tu-agent-graph__get_impact, mcp__tu-agent-graph__find_symbol, mcp__tu-agent-graph__mem_search, mcp__tu-agent-graph__mem_recent"
-		securityReviewer = "Read, Grep, Glob, mcp__tu-agent-graph__get_context, mcp__tu-agent-graph__get_impact, mcp__tu-agent-graph__find_symbol, mcp__tu-agent-graph__mem_search, mcp__tu-agent-graph__mem_recent"
+		developer        = "Read, Write, Edit, Grep, Glob, Bash, Skill, mcp__plugin_tu-agent_tu-agent-graph__get_context, mcp__plugin_tu-agent_tu-agent-graph__get_impact, mcp__plugin_tu-agent_tu-agent-graph__find_symbol, mcp__plugin_tu-agent_tu-agent-graph__mem_save, mcp__plugin_tu-agent_tu-agent-graph__mem_search, mcp__plugin_tu-agent_tu-agent-graph__mem_recent"
+		qa               = "Read, Write, Grep, Glob, Bash, mcp__plugin_tu-agent_tu-agent-graph__get_context, mcp__plugin_tu-agent_tu-agent-graph__get_impact, mcp__plugin_tu-agent_tu-agent-graph__find_symbol, mcp__plugin_tu-agent_tu-agent-graph__mem_save, mcp__plugin_tu-agent_tu-agent-graph__mem_search, mcp__plugin_tu-agent_tu-agent-graph__mem_recent"
+		design           = "Read, Grep, Glob, Bash, Skill, Write, mcp__plugin_tu-agent_tu-agent-graph__get_context, mcp__plugin_tu-agent_tu-agent-graph__get_impact, mcp__plugin_tu-agent_tu-agent-graph__find_symbol, mcp__plugin_tu-agent_tu-agent-graph__mem_save, mcp__plugin_tu-agent_tu-agent-graph__mem_search, mcp__plugin_tu-agent_tu-agent-graph__mem_recent"
+		review           = "Read, Grep, Glob, Bash, Skill, Write, mcp__plugin_tu-agent_tu-agent-graph__get_context, mcp__plugin_tu-agent_tu-agent-graph__get_impact, mcp__plugin_tu-agent_tu-agent-graph__find_symbol, mcp__plugin_tu-agent_tu-agent-graph__mem_search, mcp__plugin_tu-agent_tu-agent-graph__mem_recent"
+		securityReviewer = "Read, Grep, Glob, mcp__plugin_tu-agent_tu-agent-graph__get_context, mcp__plugin_tu-agent_tu-agent-graph__get_impact, mcp__plugin_tu-agent_tu-agent-graph__find_symbol, mcp__plugin_tu-agent_tu-agent-graph__mem_search, mcp__plugin_tu-agent_tu-agent-graph__mem_recent"
 	)
 	switch role {
 	case "developer":
@@ -34,17 +34,27 @@ func AgentTools(role string) (string, bool) {
 	}
 }
 
-// GraphAgentTools returns the graph/memory MCP tools injected into agents so they
-// can query the dependency graph and memory. Single source of truth.
+// Claude Code names an MCP tool after the server that provides it. The plugin's
+// bundled server and a repo-local .mcp.json server therefore expose the same
+// tool under different prefixes, and a tools: entry only matches exactly.
+const (
+	pluginMCPPrefix = "mcp__plugin_tu-agent_tu-agent-graph__"
+	repoMCPPrefix   = "mcp__tu-agent-graph__"
+)
+
+// GraphAgentTools returns the graph/memory MCP tools injected into a repo's own
+// agents so they can query the dependency graph and memory. Both prefixes are
+// listed because the repo may get the server from the plugin or from .mcp.json.
 func GraphAgentTools() []string {
-	return []string{
-		"mcp__tu-agent-graph__get_context",
-		"mcp__tu-agent-graph__get_impact",
-		"mcp__tu-agent-graph__find_symbol",
-		"mcp__tu-agent-graph__mem_save",
-		"mcp__tu-agent-graph__mem_search",
-		"mcp__tu-agent-graph__mem_recent",
+	names := []string{"get_context", "get_impact", "find_symbol", "mem_save", "mem_search", "mem_recent"}
+	prefixes := []string{pluginMCPPrefix, repoMCPPrefix}
+	tools := make([]string, 0, len(names)*len(prefixes))
+	for _, prefix := range prefixes {
+		for _, name := range names {
+			tools = append(tools, prefix+name)
+		}
 	}
+	return tools
 }
 
 // FrontmatterToolsIsInline reports whether the tools: line in the agent's YAML

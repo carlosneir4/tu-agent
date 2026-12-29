@@ -42,7 +42,7 @@ note that the original was backed up to `.claude/settings.json.bak`.
 rules go to `.git/info/exclude` (local per clone, never committed) covering
 `.claude/`, `CLAUDE.md`, `.mcp.json`, `.tu-agent/`, and `AGENTS.md` — so the
 harness works locally and nothing, not even the ignore rules, reaches the repo
-history. The one exception is `.tu-agent/memory/chunks/`, re-included so a team
+history. The one exception is `.tu-agent/share/memory/chunks/`, re-included so a team
 can still commit shared memory.
 
 Only if the user explicitly wants to **share** these artifacts with the team
@@ -122,7 +122,7 @@ There is nothing to enrich. The tdd dev-flow does **not** materialize
 
 - an embedded generic shell (the role's base contract), plus
 - the runtime language overlay, plus
-- the user-owned project rules (`.tu-agent/rules.md` / `rules/<role>.md`), plus
+- the user-owned project rules (`.tu-agent/rules/all.md` / `.tu-agent/rules/<role>.md`), plus
 - the project's conventions from the graph (`get_context`).
 
 To customize a role, drop your own `.claude/agents/<role>.md` into the repo — it

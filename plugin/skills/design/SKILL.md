@@ -7,8 +7,7 @@ description: Use for a new feature or subsystem designed from zero — architect
 
 Produces an ant-sized design for an ant-sized problem: from-zero, proportionality-
 gated, human-in-the-loop. Chain position: `groundwork` (single change) →
-**`design` (new feature/subsystem from zero)** → `tdd` (implementation). This
-fills the slot that brainstorming previously held.
+**`design` (new feature/subsystem from zero)** → `tdd` (implementation).
 
 The shape is a **guild, not a lone architect**: once a base design is drafted,
 a panel of production lenses (Security, Operations, Reliability, Data,

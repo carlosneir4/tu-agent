@@ -61,6 +61,7 @@ const knowledgeBody = knowledgeOpen + "\n" +
 	"  verification-before-completion skill; in-app proof: verify-in-env).\n" +
 	"\n" +
 	"## Communication — explain plainly\n" +
+	"- Scope: your replies to the user. Write docs and product text for their own readers.\n" +
 	"- Audience: a strong engineer, English possibly second language, who does NOT\n" +
 	"  know this codebase's terms, your acronyms, or idioms.\n" +
 	"- Lead with the answer in 1-2 sentences; details after.\n" +

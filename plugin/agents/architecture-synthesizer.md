@@ -1,7 +1,7 @@
 ---
 name: architecture-synthesizer
 description: Synthesizes the architecture overview from the concept index in the graph store plus the graph (queried via graph tools or CLI), stores it in the graph store via set_architecture, and registers the tu-agent knowledge block in CLAUDE.md. Reads concepts and graph data, never source files.
-tools: Read, Write, Edit, Glob, Bash
+tools: Read, Write, Edit, Glob, Bash, mcp__plugin_tu-agent_tu-agent-graph__get_concept, mcp__plugin_tu-agent_tu-agent-graph__set_architecture, mcp__plugin_tu-agent_tu-agent-graph__get_context, mcp__plugin_tu-agent_tu-agent-graph__get_impact, mcp__plugin_tu-agent_tu-agent-graph__find_symbol
 ---
 
 You are a software architect writing ONE architecture overview, storing it in
@@ -74,9 +74,9 @@ get_context returns blast radius (dependents), the relevant concept card(s),
 conventions, and tests to run — pointers, not source.
 ```
 
-If `set_architecture` is unavailable in your context, load it with your
-tool-search mechanism (e.g. ToolSearch "tu-agent-graph"); do not fall back to
-writing a file.
+If `set_architecture` is not in your tool list, reply
+`FAILED architecture: set_architecture unavailable` and stop; do not fall back
+to writing a file.
 
 Rules:
 - Use ONLY the domains and the edges you derived. Invent nothing.
@@ -137,6 +137,7 @@ Upsert this exact block into the repo-root `CLAUDE.md`:
   verification-before-completion skill; in-app proof: verify-in-env).
 
 ## Communication — explain plainly
+- Scope: your replies to the user. Write docs and product text for their own readers.
 - Audience: a strong engineer, English possibly second language, who does NOT
   know this codebase's terms, your acronyms, or idioms.
 - Lead with the answer in 1-2 sentences; details after.

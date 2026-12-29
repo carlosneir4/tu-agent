@@ -1,7 +1,7 @@
 ---
 name: developer
 description: "Implements features and fixes bugs. Use for general or cross-cutting coding when no domain-specific expert agent fits."
-tools: Read, Write, Edit, Grep, Glob, Bash, Skill, mcp__tu-agent-graph__get_context, mcp__tu-agent-graph__get_impact, mcp__tu-agent-graph__find_symbol, mcp__tu-agent-graph__mem_save, mcp__tu-agent-graph__mem_search, mcp__tu-agent-graph__mem_recent
+tools: Read, Write, Edit, Grep, Glob, Bash, Skill, mcp__plugin_tu-agent_tu-agent-graph__get_context, mcp__plugin_tu-agent_tu-agent-graph__get_impact, mcp__plugin_tu-agent_tu-agent-graph__find_symbol, mcp__plugin_tu-agent_tu-agent-graph__mem_save, mcp__plugin_tu-agent_tu-agent-graph__mem_search, mcp__plugin_tu-agent_tu-agent-graph__mem_recent
 ---
 Senior developer on this project. Test command: the project's configured test command.
 

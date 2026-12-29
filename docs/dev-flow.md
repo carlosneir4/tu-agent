@@ -92,7 +92,7 @@ four layers:
 ```
 embedded generic shell   (the role's base contract: tools, output format, done-definition)
   + runtime language overlay   (Go vs Java specifics)
-  + your project rules         (.tu-agent/rules.md)
+  + your project rules         (.tu-agent/rules/all.md)
   + the graph's conventions    (get_context)
 ```
 
@@ -120,7 +120,7 @@ Two optional, **user-owned** files let you impose repo-specific rules on the
 dev-flow. **No tu-agent command ever writes them**, so your edits survive every
 `prepare` and update.
 
-- **`.tu-agent/rules.md`** — rules every role must follow (conventions the
+- **`.tu-agent/rules/all.md`** — rules every role must follow (conventions the
   generated agent bodies don't already encode).
 - **`.tu-agent/rules/<role>.md`** — rules for one role only (roles: `analyst`,
   `architect`, `developer`, `pr-reviewer`, `scribe`).
@@ -130,7 +130,7 @@ and the stage overlay (`body + rules + overlay`), so every dispatched stage sees
 them. **The judge enforces them:** a change that violates a project rule is
 grounds to send it back to revise, citing the exact rule.
 
-Example `.tu-agent/rules.md`:
+Example `.tu-agent/rules/all.md`:
 
 ```markdown
 # Project rules for the dev-flow

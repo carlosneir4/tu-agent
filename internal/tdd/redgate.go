@@ -61,6 +61,9 @@ func NewTestsRed(overallPassed bool, rep testresult.Report, newTestFiles []strin
 // extension). Matching is language-agnostic on the class→path suffix, but requires
 // a path-segment boundary to avoid false matches (e.g., AFooTest matching FooTest).
 func casesForFile(rep testresult.Report, file string) []testresult.Case {
+	if strings.HasSuffix(file, ".py") {
+		return pytestCasesForFile(rep, file)
+	}
 	stem := strings.TrimSuffix(file, extOf(file))
 	stem = strings.ReplaceAll(stem, "\\", "/")
 	var out []testresult.Case

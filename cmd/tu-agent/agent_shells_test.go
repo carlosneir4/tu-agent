@@ -9,7 +9,7 @@ import (
 )
 
 func TestDevFlowAgentMemoryTools(t *testing.T) {
-	const prefix = "mcp__tu-agent-graph__"
+	const prefix = "mcp__plugin_tu-agent_tu-agent-graph__"
 	require := map[string][]string{
 		"developer":         {"mem_save", "mem_search", "mem_recent"},
 		"qa":                {"mem_save", "mem_search", "mem_recent"},
@@ -37,6 +37,35 @@ func TestDevFlowAgentMemoryTools(t *testing.T) {
 		for _, tool := range forbid[role] {
 			if strings.Contains(body, prefix+tool) {
 				t.Errorf("%s: should be recall-only but has %s%s", role, prefix, tool)
+			}
+		}
+	}
+}
+
+// TestPluginAgentsUsePluginMCPNames pins that every MCP grant in a plugin agent
+// uses the name Claude Code gives the plugin's bundled server. A grant under any
+// other prefix matches nothing, and the agent silently runs without the tool.
+func TestPluginAgentsUsePluginMCPNames(t *testing.T) {
+	const prefix = "mcp__plugin_tu-agent_tu-agent-graph__"
+	paths, err := filepath.Glob(filepath.Join("..", "..", "plugin", "agents", "*.md"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no plugin agents found: %v", err)
+	}
+	for _, p := range paths {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		for _, tool := range regexp.MustCompile(`mcp__[\w-]+`).FindAllString(string(raw), -1) {
+			if !strings.HasPrefix(tool, prefix) {
+				t.Errorf("%s: %q does not use prefix %q", filepath.Base(p), tool, prefix)
+			}
+		}
+		if filepath.Base(p) == "architecture-synthesizer.md" {
+			for _, name := range []string{"get_concept", "set_architecture"} {
+				if !strings.Contains(string(raw), prefix+name) {
+					t.Errorf("architecture-synthesizer: missing required tool %s", name)
+				}
 			}
 		}
 	}

@@ -344,7 +344,7 @@ func (s *Store) searchFTS(query, typeFilter string, limit int, includeArchived b
 	if err := s.db.QueryRow(countSQL, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("memory.Store.searchFTS: count: %w", err)
 	}
-	sql += ` ORDER BY bm25(observations_fts), o.updated_at DESC`
+	sql += ` ORDER BY bm25(observations_fts), o.updated_at DESC, o.rowid DESC`
 	if limit > 0 {
 		sql += ` LIMIT ?`
 		args = append(args, limit)

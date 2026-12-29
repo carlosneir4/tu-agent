@@ -19,6 +19,15 @@ func wantHash(t *testing.T, cmd string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// setTestHome points os.UserHomeDir at home on every platform: it reads HOME on
+// Unix and USERPROFILE on Windows. Setting only HOME would let a test on Windows
+// write to the developer's real home directory.
+func setTestHome(t *testing.T, home string) {
+	t.Helper()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+}
+
 // mustTrustPath resolves the trust path under the (already overridden) HOME.
 func mustTrustPath(t *testing.T) string {
 	t.Helper()
@@ -32,7 +41,7 @@ func mustTrustPath(t *testing.T) string {
 // @s1: LoadStore on a missing path returns a usable, empty store with no panic.
 func TestLoadStore_MissingFile_EmptyStore(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setTestHome(t, home)
 
 	path := mustTrustPath(t)
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -48,7 +57,7 @@ func TestLoadStore_MissingFile_EmptyStore(t *testing.T) {
 // @s2: LoadStore on malformed JSON returns an empty store, no crash.
 func TestLoadStore_MalformedJSON_EmptyStore(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setTestHome(t, home)
 
 	path := mustTrustPath(t)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -67,7 +76,7 @@ func TestLoadStore_MalformedJSON_EmptyStore(t *testing.T) {
 // @s3: SaveTrust then LoadStore round-trips the real sha256 hash of the command.
 func TestSaveTrust_RoundTripsCommandHash(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setTestHome(t, home)
 
 	const root = "/repo"
 	const cmd = "make test"
@@ -90,7 +99,7 @@ func TestSaveTrust_RoundTripsCommandHash(t *testing.T) {
 // @s4: The same command hashes to the same value across repeated saves.
 func TestSaveTrust_StableHashAcrossSaves(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setTestHome(t, home)
 
 	const root = "/repo"
 	const cmd = "make test"
@@ -121,7 +130,7 @@ func TestSaveTrust_SymlinkCollapsesToRealPath(t *testing.T) {
 	}
 
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setTestHome(t, home)
 
 	realDir := t.TempDir()
 	linkDir := filepath.Join(t.TempDir(), "link")
@@ -145,7 +154,7 @@ func TestSaveTrust_SymlinkCollapsesToRealPath(t *testing.T) {
 // @s6: SaveTrust creates the ~/.tu-agent directory when it is absent.
 func TestSaveTrust_CreatesTuAgentDir(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setTestHome(t, home)
 
 	if _, err := os.Stat(filepath.Join(home, ".tu-agent")); !os.IsNotExist(err) {
 		t.Fatalf("precondition: expected no .tu-agent dir, stat err=%v", err)

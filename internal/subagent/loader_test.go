@@ -22,10 +22,10 @@ func TestSearchPaths(t *testing.T) {
 	if len(paths) != 2 {
 		t.Fatalf("expected 2 paths, got %d", len(paths))
 	}
-	if paths[0] != "/home/user/.claude/agents" {
+	if paths[0] != filepath.FromSlash("/home/user/.claude/agents") {
 		t.Errorf("path[0]: got %q", paths[0])
 	}
-	if paths[1] != "/home/user/.tu-agent/sub-agents" {
+	if paths[1] != filepath.FromSlash("/home/user/.tu-agent/sub-agents") {
 		t.Errorf("path[1]: got %q", paths[1])
 	}
 }
@@ -34,6 +34,7 @@ func TestSearchPaths_IncludesCWDClaudeAgents(t *testing.T) {
 	paths := subagent.SearchPaths("/home/user", "/repo")
 	found := false
 	for _, p := range paths {
+		p = filepath.ToSlash(p)
 		if strings.Contains(p, "/repo") && strings.HasSuffix(p, ".claude/agents") {
 			found = true
 		}
@@ -46,6 +47,7 @@ func TestSearchPaths_IncludesCWDClaudeAgents(t *testing.T) {
 func TestSearchPaths_EmptyCWDOmitsCWDPaths(t *testing.T) {
 	paths := subagent.SearchPaths("/home/user", "")
 	for _, p := range paths {
+		p = filepath.ToSlash(p)
 		if !strings.HasPrefix(p, "/home/user") {
 			t.Errorf("expected only home-relative paths when cwd is empty, got: %v", p)
 		}
@@ -56,6 +58,7 @@ func TestSearchPaths_CWDAgentsLoadedLast(t *testing.T) {
 	paths := subagent.SearchPaths("/home/user", "/repo")
 	var homeIdx, cwdIdx int
 	for i, p := range paths {
+		p = filepath.ToSlash(p)
 		if strings.HasPrefix(p, "/home/user") {
 			homeIdx = i
 		}

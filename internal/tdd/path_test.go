@@ -40,10 +40,10 @@ func TestSanitizeTicket(t *testing.T) {
 }
 
 func TestTddRelBase(t *testing.T) {
-	if got := TddRelBase("ABC-123", "user-login"); got != filepath.Join(".tu-agent", "tdd", "ABC-123-user-login") {
+	if got := TddRelBase("ABC-123", "user-login"); got != ".tu-agent/tdd/ABC-123-user-login" {
 		t.Errorf("TddRelBase with ticket = %q", got)
 	}
-	if got := TddRelBase("", "user-login"); got != filepath.Join(".tu-agent", "tdd", "user-login") {
+	if got := TddRelBase("", "user-login"); got != ".tu-agent/tdd/user-login" {
 		t.Errorf("TddRelBase no ticket = %q", got)
 	}
 }

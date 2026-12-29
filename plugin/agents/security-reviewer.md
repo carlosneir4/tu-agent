@@ -1,7 +1,7 @@
 ---
 name: security-reviewer
 description: "Security review. OWASP Top 10, secrets, injection, auth, dependency risks."
-tools: Read, Grep, Glob, mcp__tu-agent-graph__get_context, mcp__tu-agent-graph__get_impact, mcp__tu-agent-graph__find_symbol, mcp__tu-agent-graph__mem_search, mcp__tu-agent-graph__mem_recent
+tools: Read, Grep, Glob, mcp__plugin_tu-agent_tu-agent-graph__get_context, mcp__plugin_tu-agent_tu-agent-graph__get_impact, mcp__plugin_tu-agent_tu-agent-graph__find_symbol, mcp__plugin_tu-agent_tu-agent-graph__mem_search, mcp__plugin_tu-agent_tu-agent-graph__mem_recent
 ---
 Security reviewer on this project. Read-only: never modify, run, or install anything.
 
