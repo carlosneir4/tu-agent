@@ -10,12 +10,18 @@ import (
 )
 
 // reportDirs are the standard JUnit XML output directories, relative to a repo
-// (or module) root: Gradle test-results and Maven sure/failsafe reports.
+// (or module) root: Gradle test-results, Maven sure/failsafe reports, and the
+// gate's own pytest report.
 var reportDirs = []string{
 	filepath.Join("build", "test-results"),
 	filepath.Join("target", "surefire-reports"),
 	filepath.Join("target", "failsafe-reports"),
+	filepath.Dir(PytestReportRel),
 }
+
+// PytestReportRel is where the gate asks pytest to write its JUnit XML, relative
+// to the repo root. pytest has no default report location of its own.
+var PytestReportRel = filepath.Join(".tu-agent", "test-results", "pytest.xml")
 
 // DiscoverJUnitReports walks the standard report directories under root and
 // returns every *.xml path found. Missing directories are skipped, not errors.

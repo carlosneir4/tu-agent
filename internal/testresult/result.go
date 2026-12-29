@@ -15,6 +15,8 @@ type Case struct {
 	Class  string // e.g. "com.acme.FooTest"
 	Name   string // e.g. "resolvesProfile"
 	Status Status
+	// Message is the failure or error text, "" for any other status.
+	Message string
 }
 
 // Report is the parsed set of test cases from one or more runner artifacts.

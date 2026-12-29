@@ -66,7 +66,8 @@ func DiffFiles(ctx context.Context, root, from, to string) ([]string, error) {
 }
 
 // PartitionTests splits paths into test files and production files by
-// convention: Java `src/test/` segments and Go `_test.go` suffixes are tests.
+// convention: Java `src/test/` segments, Go `_test.go` suffixes, and the Python
+// files isPythonTestPath describes are tests.
 func PartitionTests(paths []string) (tests, prod []string) {
 	for _, p := range paths {
 		if isTestPath(p) {
@@ -86,7 +87,7 @@ func isTestPath(p string) bool {
 	case strings.HasPrefix(q, "src/test/") || strings.Contains(q, "/src/test/"):
 		return true
 	default:
-		return false
+		return isPythonTestPath(q)
 	}
 }
 

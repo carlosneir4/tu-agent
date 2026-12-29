@@ -20,6 +20,7 @@ func ResolveTestRunner(cfg config.Config, repoRoot string) (TestRunner, error) {
 		return func(ctx context.Context) (bool, string, error) {
 			c := exec.CommandContext(ctx, "sh", "-c", cmd)
 			c.Dir = repoRoot
+			c.Env = append(os.Environ(), pytestReportEnv(repoRoot))
 			return runTestCmd(c)
 		}, nil
 	}

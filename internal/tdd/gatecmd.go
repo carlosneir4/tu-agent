@@ -201,6 +201,24 @@ func goNewTestsRedReason(ctx context.Context, root string, goFiles []string, bui
 	return "", ""
 }
 
+// splitNewTests groups new test files by how the RED gate proves them. Go files
+// count as Go only when root is a Go module.
+func splitNewTests(root string, newTests []string) (goFiles, pyFiles, rest []string) {
+	_, err := os.Stat(filepath.Join(root, "go.mod"))
+	isGoModule := err == nil
+	for _, rel := range newTests {
+		switch {
+		case isGoModule && strings.HasSuffix(rel, ".go"):
+			goFiles = append(goFiles, rel)
+		case strings.HasSuffix(rel, ".py"):
+			pyFiles = append(pyFiles, rel)
+		default:
+			rest = append(rest, rel)
+		}
+	}
+	return goFiles, pyFiles, rest
+}
+
 // RunGate reads the feature's required @s tags, runs the deterministic gate
 // (coverage + green tests) via the same functions the CLI conductor uses, and
 // returns the structured result. A missing feature file or unresolved test
@@ -239,7 +257,7 @@ func RunGate(ctx context.Context, cfg config.Config, root, ticket, feature, cove
 			return GateResult{}, err
 		}
 		since := time.Now()
-		passed, _, rerr := runner(ctx)
+		passed, out, rerr := runner(ctx)
 		if rerr != nil {
 			return GateResult{}, fmt.Errorf("test runner error: %w", rerr)
 		}
@@ -248,37 +266,30 @@ func RunGate(ctx context.Context, cfg config.Config, root, ticket, feature, cove
 			return GateResult{}, fmt.Errorf("loading reports: %w", lerr)
 		}
 		newTests := splitTags(newTestsRaw)
-		goScopedConfirmed := false
-		allNewTestsAreGo := false
-		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
-			var goFiles []string
-			for _, rel := range newTests {
-				if strings.HasSuffix(rel, ".go") {
-					goFiles = append(goFiles, rel)
-				}
-			}
-			if len(goFiles) > 0 {
-				if fb, reason := goNewTestsRedReason(ctx, root, goFiles, cfg.Tdd.BuildTags); fb != "" {
-					return GateResult{OK: false, Feedback: fb, Reason: reason}, nil
-				}
-				goScopedConfirmed = true
-				allNewTestsAreGo = len(goFiles) == len(newTests)
+		// Go and Python new tests are proven red file by file; what is left (Java)
+		// goes through evalRed. A per-file proof is sufficient on its own for the
+		// files it covers: evalRed's suite-level verdict must not override it (a
+		// green overall suite with no JUnit reports would otherwise overturn a
+		// genuinely red new test — bug-pattern/red-gate-suite-scope-override). It
+		// covers only those files, though: in a polyglot feature the rest must
+		// still be proven red, or a JUnit test that is green-on-arrival would be
+		// silently baselined just because a sibling Go or Python test was red.
+		goFiles, pyFiles, rest := splitNewTests(root, newTests)
+		if len(goFiles) > 0 {
+			if fb, reason := goNewTestsRedReason(ctx, root, goFiles, cfg.Tdd.BuildTags); fb != "" {
+				return GateResult{OK: false, Feedback: fb, Reason: reason}, nil
 			}
 		}
-		// A confirmed per-file scoped red proof (Go repos) is sufficient on its
-		// own ONLY when every new-test file is Go: evalRed's suite-level verdict
-		// must not override it (a green overall suite with no JUnit reports
-		// would otherwise overturn a genuinely red new test —
-		// bug-pattern/red-gate-suite-scope-override). In a polyglot feature with
-		// both Go and non-Go (e.g. JUnit) new tests, the Go per-file proof only
-		// covers the Go files — the non-Go files must still be proven red via
-		// evalRed, or a JUnit test that is green-on-arrival would be silently
-		// baselined just because a sibling Go test was red.
+		if len(pyFiles) > 0 {
+			if fb, reason := pyNewTestsRedReason(rep, pyFiles, out); fb != "" {
+				return GateResult{OK: false, Feedback: fb, Reason: reason}, nil
+			}
+		}
 		var res GateResult
-		if goScopedConfirmed && allNewTestsAreGo {
+		if len(newTests) > 0 && len(rest) == 0 {
 			res = GateResult{OK: true, Reason: "ok"}
 		} else {
-			res = evalRed(passed, rep, newTests)
+			res = evalRed(passed, rep, rest)
 		}
 		if res.OK {
 			if err := writeRedBaseline(base, feature, root, newTests); err != nil {
