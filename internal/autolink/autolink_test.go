@@ -63,3 +63,32 @@ func TestResolveEmpty(t *testing.T) {
 		t.Errorf("Resolve(nil) = %v, want empty", got)
 	}
 }
+
+func TestFuncSymbols(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    []string
+	}{
+		{"camelCase", "the gate calls newTestsReason twice", []string{"newTestsReason"}},
+		{"snake_case", "compute_total rounds up", []string{"compute_total"}},
+		{"exported Go function", "RunGate rejects it", []string{"RunGate"}},
+		{"plain words are prose", "Build the index and open the store", nil},
+		{"plain word marked as code", "`build` runs before open()", []string{"build", "open"}},
+		{"method", "Queue.pop drops the job", []string{"Queue.pop"}},
+		{"package-qualified function", "tdd.RunGate rejects it", []string{"tdd.RunGate", "RunGate"}},
+		{"file name adds no extra symbol", "session.py is unused", []string{"session.py"}},
+		{"dedup", "runGate then runGate", []string{"runGate"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := FuncSymbols(tc.content)
+			if len(got) == 0 && len(tc.want) == 0 {
+				return
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("FuncSymbols(%q) = %v, want %v", tc.content, got, tc.want)
+			}
+		})
+	}
+}

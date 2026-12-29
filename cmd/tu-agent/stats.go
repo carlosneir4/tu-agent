@@ -126,7 +126,7 @@ func printFlow(s stats.FlowSummary) {
 
 // printInsights renders the deterministic --insights diagnostic report: tool
 // usage sorted by call volume, unused registered tools, mem_search zero-result
-// rate, graph staleness, and hook reliability. This is a CLI-only diagnostic
+// rate, skills invoked, graph staleness, and hook reliability. This is a CLI-only diagnostic
 // (documented §10 deviation — deterministic, no generative path) and is the
 // one place the CLI joins the telemetry aggregator with the registered MCP
 // tool list.
@@ -175,6 +175,24 @@ func printInsights(s stats.InsightsSummary) {
 	if ms, ok := s.Tools["mem_search"]; ok && ms.Calls > 0 {
 		fmt.Printf("\nmem_search zero-result rate: %.0f%% (%d/%d)\n",
 			100*float64(ms.ZeroResults)/float64(ms.Calls), ms.ZeroResults, ms.Calls)
+	}
+
+	fmt.Println("\nSkills invoked with a slash command:")
+	skills := make([]string, 0, len(s.Skills))
+	for name := range s.Skills {
+		skills = append(skills, name)
+	}
+	sort.Slice(skills, func(i, j int) bool {
+		if ci, cj := s.Skills[skills[i]], s.Skills[skills[j]]; ci != cj {
+			return ci > cj
+		}
+		return skills[i] < skills[j]
+	})
+	if len(skills) == 0 {
+		fmt.Println("  none")
+	}
+	for _, name := range skills {
+		fmt.Printf("  %-30s %6d\n", name, s.Skills[name])
 	}
 
 	fmt.Println("\nGraph staleness:")

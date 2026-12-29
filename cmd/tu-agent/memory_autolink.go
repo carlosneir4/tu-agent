@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 
 	"github.com/carlosneir4/tu-agent/internal/autolink"
 	"github.com/carlosneir4/tu-agent/internal/graph"
@@ -29,6 +30,30 @@ func buildNameIndex(nodes []graph.Node) map[string]string {
 	for name, id := range first {
 		if count[name] == 1 {
 			idx[name] = id
+		}
+	}
+	return idx
+}
+
+// buildFuncIndex maps function name -> node ID for names that are unique across
+// the repo. A method is indexed by its qualified name (Class.method) and, when no
+// other function shares it, by its bare name.
+func buildFuncIndex(nodes []graph.Node) map[string]string {
+	ids := make(map[string][]string, len(nodes))
+	for _, n := range nodes {
+		if n.Kind != graph.KindFunction {
+			continue
+		}
+		ids[n.Name] = append(ids[n.Name], n.ID)
+		if i := strings.LastIndex(n.Name, "."); i >= 0 {
+			bare := n.Name[i+1:]
+			ids[bare] = append(ids[bare], n.ID)
+		}
+	}
+	idx := make(map[string]string, len(ids))
+	for name, nodeIDs := range ids {
+		if len(nodeIDs) == 1 {
+			idx[name] = nodeIDs[0]
 		}
 	}
 	return idx
@@ -68,6 +93,7 @@ func relinkObservations(out io.Writer, quiet bool) error {
 		return fmt.Errorf("memory relink: %w", err)
 	}
 	index := buildNameIndex(nodes)
+	funcs := buildFuncIndex(nodes)
 
 	obs, err := ms.List()
 	if err != nil {
@@ -76,6 +102,7 @@ func relinkObservations(out io.Writer, quiet bool) error {
 	relinked, links := 0, 0
 	for _, o := range obs {
 		ids := autolink.Resolve(autolink.Symbols(o.Content), index)
+		ids = append(ids, autolink.Resolve(autolink.FuncSymbols(o.Content), funcs)...)
 		if _, err := ms.DeleteRelationsByType(o.ID, "documents_auto"); err != nil {
 			return fmt.Errorf("memory relink: %w", err)
 		}

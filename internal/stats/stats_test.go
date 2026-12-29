@@ -428,3 +428,15 @@ func TestSummarize_SkipsEventRows(t *testing.T) {
 		t.Errorf("TotalCalls = %d, want 1 (event rows must be skipped)", s.TotalCalls)
 	}
 }
+
+func TestSummarizeInsights_CountsSkills(t *testing.T) {
+	got := stats.SummarizeInsights([]telemetry.Entry{
+		{Event: telemetry.EventSkillInvoked, Skill: "tdd"},
+		{Event: telemetry.EventSkillInvoked, Skill: "refine"},
+		{Event: telemetry.EventSkillInvoked, Skill: "tdd"},
+		{Event: telemetry.EventPrompt, SessionID: "s1"},
+	}).Skills
+	if len(got) != 2 || got["tdd"] != 2 || got["refine"] != 1 {
+		t.Errorf("Skills = %v, want tdd:2 refine:1", got)
+	}
+}

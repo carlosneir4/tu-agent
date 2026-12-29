@@ -238,6 +238,27 @@ func (g *Graph) NodeByID(id string) (graph.Node, bool) {
 	return n, ok
 }
 
+// ScopeIDs returns the nodes that make up a target, sorted: for a file, every
+// node it holds; for a symbol, the symbol, its members and its file. An unknown
+// target yields nil.
+func (g *Graph) ScopeIDs(target string) []string {
+	n, ok := g.nodes[target]
+	if !ok {
+		return nil
+	}
+	ids := []string{target}
+	for id, m := range g.nodes {
+		if id == target || m.Path != n.Path {
+			continue
+		}
+		if n.Kind == graph.KindFile || m.Kind == graph.KindFile || strings.HasPrefix(id, target+".") {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
 // FormatFind renders a pointer-only markdown list of Find results.
 func FormatFind(q string, nodes []graph.Node) string {
 	if len(nodes) == 0 {

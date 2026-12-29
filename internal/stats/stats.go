@@ -107,6 +107,9 @@ type InsightsSummary struct {
 	HookFailures     int
 	HookDurationsMS  []int64 // DurationMS of hook rows, for percentiles
 
+	// Skills counts skill_invoked rows (one per slash command) by skill name.
+	Skills map[string]int
+
 	// Violations buckets violation rows by Outcome (e.g. "secret-guard",
 	// "edit-without-context").
 	Violations map[string]int
@@ -123,9 +126,9 @@ type InsightsSummary struct {
 // SummarizeInsights aggregates a slice of telemetry entries into an
 // InsightsSummary. It is a separate aggregator from Summarize (which covers
 // model-cost rows only) — see the event rows this covers: mcp_call,
-// graph_refresh, hook. Other rows (model calls, load_skill, ...) are ignored.
+// skill_invoked, graph_refresh, hook. Other rows (model calls, load_skill, ...) are ignored.
 func SummarizeInsights(entries []telemetry.Entry) InsightsSummary {
-	s := InsightsSummary{Tools: make(map[string]*ToolInsight), Violations: make(map[string]int), GateFailures: make(map[string]int)}
+	s := InsightsSummary{Tools: make(map[string]*ToolInsight), Skills: make(map[string]int), Violations: make(map[string]int), GateFailures: make(map[string]int)}
 	promptSessions := make(map[string]bool)
 	for _, e := range entries {
 		switch e.Event {
@@ -141,6 +144,8 @@ func SummarizeInsights(entries []telemetry.Entry) InsightsSummary {
 			if e.ZeroResult {
 				ti.ZeroResults++
 			}
+		case telemetry.EventSkillInvoked:
+			s.Skills[e.Skill]++
 		case telemetry.EventGraphRefresh:
 			s.GraphRefreshes++
 			s.GraphFailedFiles += e.Failed

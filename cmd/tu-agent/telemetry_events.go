@@ -8,10 +8,10 @@ import (
 	"github.com/carlosneir4/tu-agent/internal/telemetry"
 )
 
-// telemetryLevel returns the effective telemetry level, defaulting to
-// "minimal" for any value other than "full" (including empty/unset).
+// telemetryLevel returns the effective telemetry level: "full" when unset, and
+// "minimal" for any value other than "full", so a mistyped opt-out still opts out.
 func telemetryLevel() string {
-	if cfg.Telemetry.Level == "full" {
+	if cfg.Telemetry.Level == "" || cfg.Telemetry.Level == "full" {
 		return "full"
 	}
 	return "minimal"

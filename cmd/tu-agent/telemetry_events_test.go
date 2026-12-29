@@ -32,10 +32,10 @@ func readTelemetryFile(t *testing.T, root string) []byte {
 	return data
 }
 
-func TestTelemetryLevel_DefaultsToMinimal(t *testing.T) {
+func TestTelemetryLevel_DefaultsToFull(t *testing.T) {
 	withTelemetryLevel(t, "")
-	if got := telemetryLevel(); got != "minimal" {
-		t.Errorf("telemetryLevel() = %q, want minimal", got)
+	if got := telemetryLevel(); got != "full" {
+		t.Errorf("telemetryLevel() = %q, want full", got)
 	}
 }
 
@@ -46,7 +46,7 @@ func TestTelemetryLevel_Full(t *testing.T) {
 	}
 }
 
-func TestTelemetryLevel_UnknownValueDefaultsToMinimal(t *testing.T) {
+func TestTelemetryLevel_UnknownValueIsMinimal(t *testing.T) {
 	withTelemetryLevel(t, "bogus")
 	if got := telemetryLevel(); got != "minimal" {
 		t.Errorf("telemetryLevel() = %q, want minimal", got)
