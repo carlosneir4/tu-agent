@@ -77,6 +77,7 @@ func TestFuncSymbols(t *testing.T) {
 		{"plain word marked as code", "`build` runs before open()", []string{"build", "open"}},
 		{"method", "Queue.pop drops the job", []string{"Queue.pop"}},
 		{"package-qualified function", "tdd.RunGate rejects it", []string{"tdd.RunGate", "RunGate"}},
+		{"quoted package-qualified function", "`billing.build` rejects it", []string{"billing.build", "build"}},
 		{"file name adds no extra symbol", "session.py is unused", []string{"session.py"}},
 		{"dedup", "runGate then runGate", []string{"runGate"}},
 	}

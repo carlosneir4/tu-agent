@@ -25,7 +25,8 @@ func NewLoader(claudeDir, userDir, projectDir string) *Loader {
 	}
 }
 
-// DefaultLoader creates a Loader using standard OS paths.
+// DefaultLoader creates a Loader using standard OS paths. The project layer is
+// read from the repository root, so commands run from a subdirectory see it too.
 func DefaultLoader() (*Loader, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -38,8 +39,21 @@ func DefaultLoader() (*Loader, error) {
 	return &Loader{
 		claudeDir:  filepath.Join(home, ".claude"),
 		userDir:    filepath.Join(home, ".tu-agent"),
-		projectDir: filepath.Join(cwd, ".tu-agent"),
+		projectDir: filepath.Join(projectRoot(cwd), ".tu-agent"),
 	}, nil
+}
+
+// projectRoot is the closest folder at or above dir that holds .git, or dir
+// itself outside a repository.
+func projectRoot(dir string) string {
+	for d := dir; ; d = filepath.Dir(d) {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			return d
+		}
+		if d == filepath.Dir(d) {
+			return dir
+		}
+	}
 }
 
 // Load merges config layers and returns the resolved Config.

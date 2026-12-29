@@ -28,6 +28,33 @@ func TestDefaultLoader(t *testing.T) {
 	}
 }
 
+func TestDefaultLoader_projectConfigFromSubdirectory(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	sub := filepath.Join(root, "a", "b")
+	for _, dir := range []string{sub, filepath.Join(root, ".git"), filepath.Join(root, ".tu-agent")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, ".tu-agent", "config.yaml"), []byte("telemetry:\n  level: minimal\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(sub)
+	l, err := config.DefaultLoader()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := l.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Telemetry.Level != "minimal" {
+		t.Errorf("Telemetry.Level = %q, want the repository's minimal", cfg.Telemetry.Level)
+	}
+}
+
 func TestLoader_Load(t *testing.T) {
 	tests := []struct {
 		name     string
