@@ -99,6 +99,11 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/bin/tu-agent memory export --quiet || exit 0"
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/tu-agent hook session-usage || exit 0",
+            "timeout": 15
           }
         ]
       }

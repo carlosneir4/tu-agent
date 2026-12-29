@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -13,15 +14,33 @@ import (
 var statsLast int
 var statsInsights bool
 var statsFlow bool
+var statsUsage bool
+var statsSince string
 
 var statsCmd = &cobra.Command{
 	GroupID: "diagnostics",
 	Use:     "stats",
 	Short:   "Summarize token usage and cost from recent sessions",
 	Long: `Reads .tu-agent/logs/telemetry.jsonl and prints a summary of model calls,
-token usage, cost, and average latency grouped by provider.`,
+token usage, cost, and average latency grouped by provider.
+
+With --usage it reports what Claude Code itself consumed in this repo: tokens and
+estimated cost by model, skill and agent, from its local session transcripts.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		root := repoRoot()
+		if statsSince != "" && !statsUsage {
+			return fmt.Errorf("stats: --since needs --usage")
+		}
+		if statsUsage {
+			var since time.Time
+			if statsSince != "" {
+				var err error
+				if since, err = time.ParseInLocation("2006-01-02", statsSince, time.Local); err != nil {
+					return fmt.Errorf("stats: --since must look like 2026-01-31: %w", err)
+				}
+			}
+			return runStatsUsage(cmd.OutOrStdout(), root, since)
+		}
 		entries, err := stats.ReadEntries(telemetryPath(root))
 		if err != nil {
 			return fmt.Errorf("reading telemetry: %w", err)
@@ -73,6 +92,10 @@ func init() {
 		"limit to last N telemetry rows (0 = all)")
 	statsCmd.Flags().BoolVar(&statsInsights, "insights", false,
 		"print a measurement-observability report (tool usage, staleness, hooks) instead of cost")
+	statsCmd.Flags().BoolVar(&statsUsage, "usage", false,
+		"print Claude Code tokens and estimated cost by model, skill and agent")
+	statsCmd.Flags().StringVar(&statsSince, "since", "",
+		"with --usage: only sessions that ended on or after this date (YYYY-MM-DD)")
 	statsCmd.Flags().BoolVar(&statsFlow, "flow", false,
 		"print the per-feature tdd gate/review funnel instead of cost")
 }

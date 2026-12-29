@@ -1,0 +1,234 @@
+// Package usage measures what Claude Code sessions consumed: tokens and
+// estimated cost by model, skill and agent. It reads the transcripts Claude Code
+// keeps locally and stores only the totals, never message text.
+//
+// The transcript format is internal to Claude Code and may change without
+// notice. Replies that cannot be read are counted as Unreadable, so a format
+// change shows up as missing data instead of as a low number.
+package usage
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Tokens counts tokens by how they are billed.
+type Tokens struct {
+	Input        int64 `json:"input"`
+	Output       int64 `json:"output"`
+	CacheRead    int64 `json:"cache_read"`
+	CacheWrite5m int64 `json:"cache_write_5m"`
+	CacheWrite1h int64 `json:"cache_write_1h"`
+}
+
+func (t *Tokens) add(o Tokens) {
+	t.Input += o.Input
+	t.Output += o.Output
+	t.CacheRead += o.CacheRead
+	t.CacheWrite5m += o.CacheWrite5m
+	t.CacheWrite1h += o.CacheWrite1h
+}
+
+// Totals is the consumption of a group of replies.
+type Totals struct {
+	Replies int    `json:"replies"`
+	Tokens  Tokens `json:"tokens"`
+	// CostUSD is an estimate at list price. It leaves out Unpriced replies.
+	CostUSD  float64 `json:"cost_usd"`
+	Unpriced int     `json:"unpriced,omitempty"`
+}
+
+func (t *Totals) add(o Totals) {
+	t.Replies += o.Replies
+	t.Tokens.add(o.Tokens)
+	t.CostUSD += o.CostUSD
+	t.Unpriced += o.Unpriced
+}
+
+// Key is what consumption is grouped by.
+type Key struct {
+	Model string `json:"model"`
+	Skill string `json:"skill,omitempty"` // empty: no skill was active
+	Agent string `json:"agent,omitempty"` // empty: the main conversation
+}
+
+// Row is the consumption of one Key.
+type Row struct {
+	Key
+	Totals
+}
+
+// Session is the summary of one Claude Code session and its subagents.
+type Session struct {
+	ID         string    `json:"id"`
+	Start      time.Time `json:"start"`
+	End        time.Time `json:"end"`
+	Rows       []Row     `json:"rows"`
+	Unreadable int       `json:"unreadable,omitempty"`
+}
+
+// entry is the part of a transcript line this package reads.
+type entry struct {
+	Type             string    `json:"type"`
+	Timestamp        time.Time `json:"timestamp"`
+	SessionID        string    `json:"sessionId"`
+	RequestSessionID string    `json:"requestSessionId"`
+	Skill            string    `json:"attributionSkill"`
+	Agent            string    `json:"attributionAgent"`
+	Message          struct {
+		ID    string `json:"id"`
+		Model string `json:"model"`
+		Usage *struct {
+			Input         *int64 `json:"input_tokens"`
+			Output        *int64 `json:"output_tokens"`
+			CacheRead     int64  `json:"cache_read_input_tokens"`
+			CacheWrite    int64  `json:"cache_creation_input_tokens"`
+			CacheCreation struct {
+				M5 int64 `json:"ephemeral_5m_input_tokens"`
+				H1 int64 `json:"ephemeral_1h_input_tokens"`
+			} `json:"cache_creation"`
+			Speed string `json:"speed"`
+			Geo   string `json:"inference_geo"`
+		} `json:"usage"`
+	} `json:"message"`
+}
+
+// Summarize reads a session transcript and those of its subagents, which live in
+// a folder named after it.
+func Summarize(transcript string) (Session, error) {
+	s := Session{ID: strings.TrimSuffix(filepath.Base(transcript), ".jsonl")}
+	files := []string{transcript}
+	subagents := filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents")
+	err := filepath.WalkDir(subagents, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && filepath.Ext(path) == ".jsonl" {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return Session{}, fmt.Errorf("usage.Summarize: subagents: %w", err)
+	}
+
+	rows := map[Key]*Totals{}
+	seen := map[string]bool{}
+	for i, file := range files {
+		if err := s.read(file, i > 0, rows, seen); err != nil {
+			return Session{}, fmt.Errorf("usage.Summarize: %w", err)
+		}
+	}
+	for k, t := range rows {
+		s.Rows = append(s.Rows, Row{Key: k, Totals: *t})
+	}
+	sort.Slice(s.Rows, func(i, j int) bool {
+		a, b := s.Rows[i].Key, s.Rows[j].Key
+		if a.Model != b.Model {
+			return a.Model < b.Model
+		}
+		if a.Skill != b.Skill {
+			return a.Skill < b.Skill
+		}
+		return a.Agent < b.Agent
+	})
+	return s, nil
+}
+
+// read adds one transcript file to rows. seen holds the reply IDs already
+// counted: a reply takes one line per content block, all with the same usage.
+func (s *Session) read(path string, subagent bool, rows map[Key]*Totals, seen map[string]bool) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open transcript: %w", err)
+	}
+	defer f.Close()
+
+	// Not a bufio.Scanner: a line with a large tool result has no upper bound.
+	r := bufio.NewReaderSize(f, 1<<20)
+	for {
+		line, err := r.ReadBytes('\n')
+		if bytes.Contains(line, []byte(`"assistant"`)) {
+			s.addLine(line, subagent, rows, seen)
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read transcript: %w", err)
+		}
+	}
+}
+
+func (s *Session) addLine(line []byte, subagent bool, rows map[Key]*Totals, seen map[string]bool) {
+	var e entry
+	if err := json.Unmarshal(line, &e); err != nil {
+		// Other line types may shape these fields differently, and a half-written
+		// last line is normal while the session is open. Only a whole reply that
+		// does not fit is a format change.
+		var kind struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(line, &kind) == nil && kind.Type == "assistant" {
+			s.Unreadable++
+		}
+		return
+	}
+	if e.Type != "assistant" || e.Message.Model == "<synthetic>" {
+		return
+	}
+	// A forked session starts with a copy of its parent's replies, which the
+	// parent's own summary already counts.
+	if e.RequestSessionID != "" && e.RequestSessionID != e.SessionID {
+		return
+	}
+	u := e.Message.Usage
+	if e.Message.ID == "" || e.Message.Model == "" || u == nil || u.Input == nil || u.Output == nil {
+		s.Unreadable++
+		return
+	}
+	if seen[e.Message.ID] {
+		return
+	}
+	seen[e.Message.ID] = true
+
+	if !e.Timestamp.IsZero() {
+		if s.Start.IsZero() || e.Timestamp.Before(s.Start) {
+			s.Start = e.Timestamp
+		}
+		if e.Timestamp.After(s.End) {
+			s.End = e.Timestamp
+		}
+	}
+	t := Tokens{
+		Input: *u.Input, Output: *u.Output, CacheRead: u.CacheRead,
+		CacheWrite5m: u.CacheCreation.M5, CacheWrite1h: u.CacheCreation.H1,
+	}
+	if rest := u.CacheWrite - t.CacheWrite5m - t.CacheWrite1h; rest > 0 {
+		t.CacheWrite5m += rest // no breakdown: assume the default cache
+	}
+	k := Key{Model: e.Message.Model, Skill: e.Skill, Agent: e.Agent}
+	if subagent && k.Agent == "" {
+		k.Agent = "(unnamed agent)"
+	}
+	reply := Totals{Replies: 1, Tokens: t}
+	if usd, ok := cost(k.Model, u.Speed, u.Geo, t); ok {
+		reply.CostUSD = usd
+	} else {
+		reply.Unpriced = 1
+	}
+	if rows[k] == nil {
+		rows[k] = &Totals{}
+	}
+	rows[k].add(reply)
+}
