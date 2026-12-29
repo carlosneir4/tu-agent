@@ -15,6 +15,7 @@ var statsLast int
 var statsInsights bool
 var statsFlow bool
 var statsUsage bool
+var statsBehavior bool
 var statsSince string
 
 var statsCmd = &cobra.Command{
@@ -25,13 +26,18 @@ var statsCmd = &cobra.Command{
 token usage, cost, and average latency grouped by provider.
 
 With --usage it reports what Claude Code itself consumed in this repo: tokens and
-estimated cost by model, skill and agent, from its local session transcripts.`,
+estimated cost by model, skill and agent, from its local session transcripts.
+With --behavior it reports signs that the model assumed something false or stepped
+over a rule, from the same transcripts. They are reasons to look, not proof.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		root := repoRoot()
-		if statsSince != "" && !statsUsage {
-			return fmt.Errorf("stats: --since needs --usage")
+		if statsUsage && statsBehavior {
+			return fmt.Errorf("stats: choose --usage or --behavior")
 		}
-		if statsUsage {
+		if statsSince != "" && !statsUsage && !statsBehavior {
+			return fmt.Errorf("stats: --since needs --usage or --behavior")
+		}
+		if statsUsage || statsBehavior {
 			var since time.Time
 			if statsSince != "" {
 				var err error
@@ -39,7 +45,11 @@ estimated cost by model, skill and agent, from its local session transcripts.`,
 					return fmt.Errorf("stats: --since must look like 2026-01-31: %w", err)
 				}
 			}
-			return runStatsUsage(cmd.OutOrStdout(), root, since)
+			print := printUsage
+			if statsBehavior {
+				print = printBehavior
+			}
+			return runStatsSessions(cmd.OutOrStdout(), root, since, print)
 		}
 		entries, err := stats.ReadEntries(telemetryPath(root))
 		if err != nil {
@@ -94,8 +104,10 @@ func init() {
 		"print a measurement-observability report (tool usage, staleness, hooks) instead of cost")
 	statsCmd.Flags().BoolVar(&statsUsage, "usage", false,
 		"print Claude Code tokens and estimated cost by model, skill and agent")
+	statsCmd.Flags().BoolVar(&statsBehavior, "behavior", false,
+		"print signs of wrong assumptions and skipped rules in Claude Code sessions")
 	statsCmd.Flags().StringVar(&statsSince, "since", "",
-		"with --usage: only sessions that ended on or after this date (YYYY-MM-DD)")
+		"with --usage or --behavior: only sessions that ended on or after this date (YYYY-MM-DD)")
 	statsCmd.Flags().BoolVar(&statsFlow, "flow", false,
 		"print the per-feature tdd gate/review funnel instead of cost")
 }

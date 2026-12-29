@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"time"
 )
 
 // Save writes a session summary to dir, one file per session, so saving the same
@@ -58,7 +59,24 @@ func Load(dir string) ([]Session, error) {
 	return out, nil
 }
 
-// Sync summarizes the transcripts that changed since their summary was saved:
+// current reports whether a saved summary is newer than its transcript and was
+// written by this version of Summarize.
+func current(path string, transcript time.Time) bool {
+	info, err := os.Stat(path)
+	if err != nil || info.ModTime().Before(transcript) {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var s struct {
+		Version int `json:"version"`
+	}
+	return json.Unmarshal(data, &s) == nil && s.Version == summaryVersion
+}
+
+// Sync summarizes the transcripts whose summary is missing or out of date:
 // sessions older than the hook, or closed without running it. It returns how
 // many it read.
 func Sync(transcripts, dir string) (int, error) {
@@ -76,7 +94,7 @@ func Sync(transcripts, dir string) (int, error) {
 			return read, fmt.Errorf("usage.Sync: %w", err)
 		}
 		id := filepath.Base(f[:len(f)-len(".jsonl")])
-		if sum, err := os.Stat(summaryPath(dir, id)); err == nil && !sum.ModTime().Before(src.ModTime()) {
+		if current(summaryPath(dir, id), src.ModTime()) {
 			continue
 		}
 		s, err := Summarize(f)

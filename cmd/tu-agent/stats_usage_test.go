@@ -48,7 +48,7 @@ func TestSessionUsageHook(t *testing.T) {
 	}
 }
 
-func TestRunStatsUsage(t *testing.T) {
+func TestRunStatsSessions_usage(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	dir, err := usage.TranscriptsDir(root)
@@ -75,7 +75,7 @@ func TestRunStatsUsage(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
-			if err := runStatsUsage(&out, root, tc.since); err != nil {
+			if err := runStatsSessions(&out, root, tc.since, printUsage); err != nil {
 				t.Fatal(err)
 			}
 			for _, w := range tc.want {

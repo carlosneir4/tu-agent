@@ -98,7 +98,8 @@ memory current as you work:
   short "graph ready (N nodes)" nudge is printed.
 - **At session end** your new memory notes are exported to a committable chunk,
   and the session's token totals are saved. `tu-agent stats --usage` shows them by
-  model, skill and agent.
+  model, skill and agent; `tu-agent stats --behavior` lists signs that the model
+  assumed something false or stepped over a rule.
 
 If a graph query ever contradicts what the code plainly shows, the index may be
 stale — run `/tu-agent:learn` to rebuild, then re-query.
