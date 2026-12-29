@@ -67,13 +67,17 @@ func TestRunStatsUsage(t *testing.T) {
 	tests := []struct {
 		name  string
 		since time.Time
+		level string
+		saved int
 		want  []string
 	}{
-		{"all", time.Time{}, []string{"1 sessions", "$4.00", "tdd", "(main conversation)", "unknown", "1 replies from models without a known price", "WARNING: 1 transcript lines"}},
-		{"none since", time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), []string{"No Claude Code session data"}},
+		{"minimal saves nothing", time.Time{}, "minimal", 0, []string{"1 sessions", "$4.00"}},
+		{"all", time.Time{}, "", 1, []string{"1 sessions", "$4.00", "tdd", "(main conversation)", "unknown", "1 replies from models without a known price", "WARNING: 1 transcript lines"}},
+		{"none since", time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), "", 1, []string{"No Claude Code session data"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			withTelemetryLevel(t, tc.level)
 			var out bytes.Buffer
 			if err := runStatsUsage(&out, root, tc.since); err != nil {
 				t.Fatal(err)
@@ -82,6 +86,9 @@ func TestRunStatsUsage(t *testing.T) {
 				if !strings.Contains(out.String(), w) {
 					t.Errorf("output lacks %q:\n%s", w, out.String())
 				}
+			}
+			if got, err := usage.Load(usageDir(root)); err != nil || len(got) != tc.saved {
+				t.Errorf("saved %d sessions (%v), want %d", len(got), err, tc.saved)
 			}
 		})
 	}

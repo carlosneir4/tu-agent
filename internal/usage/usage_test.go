@@ -155,6 +155,26 @@ func TestSync_readsOnlyWhatChanged(t *testing.T) {
 	}
 }
 
+func TestSync_noticesSubagentsThatFinishLater(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(src, "s1.jsonl"), reply("m1", ""))
+	if _, err := Sync(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(src, "s1", "subagents")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := write(t, filepath.Join(sub, "agent-1.jsonl"), reply("m2", ""))
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := Sync(src, dst); err != nil || n != 1 {
+		t.Errorf("Sync = %d, %v; want 1", n, err)
+	}
+}
+
 func TestLoad_missingDir(t *testing.T) {
 	got, err := Load(filepath.Join(t.TempDir(), "none"))
 	if err != nil || len(got) != 0 {

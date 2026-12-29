@@ -63,14 +63,16 @@ func runStatsUsage(out io.Writer, root string, since time.Time) error {
 	if err != nil {
 		return fmt.Errorf("stats usage: %w", err)
 	}
-	if _, err := usage.Sync(transcripts, usageDir(root)); err != nil {
-		return fmt.Errorf("stats usage: %w", err)
+	// Preview saves nothing, which is what telemetry level "minimal" asks for.
+	sessions := usage.Preview
+	if telemetryLevel() == "full" {
+		sessions = syncUsage
 	}
-	all, err := usage.Load(usageDir(root))
+	all, err := sessions(transcripts, usageDir(root))
 	if err != nil {
 		return fmt.Errorf("stats usage: %w", err)
 	}
-	sessions := make([]usage.Session, 0, len(all))
+	recent := make([]usage.Session, 0, len(all))
 	unreadable := 0
 	for _, s := range all {
 		// An unreadable session has no dates: keep it, so the warning shows.
@@ -79,14 +81,22 @@ func runStatsUsage(out io.Writer, root string, since time.Time) error {
 		}
 		unreadable += s.Unreadable
 		if len(s.Rows) > 0 {
-			sessions = append(sessions, s)
+			recent = append(recent, s)
 		}
 	}
-	printUsage(out, sessions)
+	printUsage(out, recent)
 	if unreadable > 0 {
 		fmt.Fprintf(out, "\nWARNING: %d transcript lines could not be read, so these totals are too low.\nClaude Code may have changed its transcript format.\n", unreadable)
 	}
 	return nil
+}
+
+// syncUsage saves the summaries that are out of date and returns them all.
+func syncUsage(transcripts, dir string) ([]usage.Session, error) {
+	if _, err := usage.Sync(transcripts, dir); err != nil {
+		return nil, err
+	}
+	return usage.Load(dir)
 }
 
 func printUsage(out io.Writer, sessions []usage.Session) {

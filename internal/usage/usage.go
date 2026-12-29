@@ -103,23 +103,45 @@ type entry struct {
 	} `json:"message"`
 }
 
-// Summarize reads a session transcript and those of its subagents, which live in
-// a folder named after it.
-func Summarize(transcript string) (Session, error) {
-	s := Session{ID: strings.TrimSuffix(filepath.Base(transcript), ".jsonl")}
-	files := []string{transcript}
+// sources lists the files of a session, the transcript first and then those of
+// its subagents, which live in a folder named after it, and when the newest of
+// them changed.
+func sources(transcript string) (files []string, changed time.Time, err error) {
+	info, err := os.Stat(transcript)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	files, changed = []string{transcript}, info.ModTime()
 	subagents := filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents")
-	err := filepath.WalkDir(subagents, func(path string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(subagents, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if !d.IsDir() && filepath.Ext(path) == ".jsonl" {
-			files = append(files, path)
+		if d.IsDir() || filepath.Ext(path) != ".jsonl" {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		files = append(files, path)
+		if info.ModTime().After(changed) {
+			changed = info.ModTime()
 		}
 		return nil
 	})
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return Session{}, fmt.Errorf("usage.Summarize: subagents: %w", err)
+		return nil, time.Time{}, fmt.Errorf("subagents: %w", err)
+	}
+	return files, changed, nil
+}
+
+// Summarize reads a session transcript and those of its subagents.
+func Summarize(transcript string) (Session, error) {
+	s := Session{ID: strings.TrimSuffix(filepath.Base(transcript), ".jsonl")}
+	files, _, err := sources(transcript)
+	if err != nil {
+		return Session{}, fmt.Errorf("usage.Summarize: %w", err)
 	}
 
 	rows := map[Key]*Totals{}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 // Save writes a session summary to dir, one file per session, so saving the same
@@ -62,33 +63,69 @@ func Load(dir string) ([]Session, error) {
 // sessions older than the hook, or closed without running it. It returns how
 // many it read.
 func Sync(transcripts, dir string) (int, error) {
+	read := 0
+	err := refresh(transcripts, dir, func(s Session) error {
+		read++
+		return Save(dir, s)
+	})
+	if err != nil {
+		return read, fmt.Errorf("usage.Sync: %w", err)
+	}
+	return read, nil
+}
+
+// Preview returns what Load would return after Sync, without writing anything.
+func Preview(transcripts, dir string) ([]Session, error) {
+	saved, err := Load(dir)
+	if err != nil {
+		return nil, fmt.Errorf("usage.Preview: %w", err)
+	}
+	at := make(map[string]int, len(saved))
+	for i, s := range saved {
+		at[s.ID] = i
+	}
+	err = refresh(transcripts, dir, func(s Session) error {
+		if i, ok := at[s.ID]; ok {
+			saved[i] = s
+		} else {
+			saved = append(saved, s)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("usage.Preview: %w", err)
+	}
+	return saved, nil
+}
+
+// refresh hands keep a new summary of every session whose saved one is missing
+// or older than any of its transcripts.
+func refresh(transcripts, dir string, keep func(Session) error) error {
 	files, err := filepath.Glob(filepath.Join(transcripts, "*.jsonl"))
 	if err != nil {
-		return 0, fmt.Errorf("usage.Sync: %w", err)
+		return err
 	}
-	read := 0
 	for _, f := range files {
-		src, err := os.Stat(f)
+		_, changed, err := sources(f)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // Claude Code deleted it as expired
 		}
 		if err != nil {
-			return read, fmt.Errorf("usage.Sync: %w", err)
+			return err
 		}
-		id := filepath.Base(f[:len(f)-len(".jsonl")])
-		if sum, err := os.Stat(summaryPath(dir, id)); err == nil && !sum.ModTime().Before(src.ModTime()) {
+		id := strings.TrimSuffix(filepath.Base(f), ".jsonl")
+		if sum, err := os.Stat(summaryPath(dir, id)); err == nil && !sum.ModTime().Before(changed) {
 			continue
 		}
 		s, err := Summarize(f)
 		if err != nil {
-			return read, fmt.Errorf("usage.Sync: %w", err)
+			return err
 		}
-		if err := Save(dir, s); err != nil {
-			return read, fmt.Errorf("usage.Sync: %w", err)
+		if err := keep(s); err != nil {
+			return err
 		}
-		read++
 	}
-	return read, nil
+	return nil
 }
 
 var notAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
