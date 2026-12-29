@@ -80,7 +80,7 @@ func FuncSymbols(content string) []string {
 			add(name)
 		}
 		// The qualifier may be a package or a variable: try the last part too.
-		if last := name[dot+1:]; dot >= 0 && (called || shaped(last)) {
+		if last := name[dot+1:]; dot >= 0 && (called || quoted || shaped(last)) {
 			add(last)
 		}
 	}
