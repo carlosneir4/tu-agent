@@ -66,7 +66,10 @@ pre-load context: recall memory (mem_search) and load the graph for the affected
 references an existing design doc or superpowers plan, read it FIRST and SEED the spec from
 it, then confirm by exception — ask only about gaps, ambiguities, or contradictions rather
 than interrogating from zero; if the document is complete, write the spec and emit a "pass"
-contract with no questions. Then converse with the user to produce __TDDDIR__/spec.md
+contract with no questions. Compare your sources with each other — the task or ticket, the
+design doc, recalled decisions, and the code — and tell the user what does not match, citing both
+places. A contradiction is the user's to resolve: never pick a side silently, and never emit
+"pass" with one unresolved. Then converse with the user to produce __TDDDIR__/spec.md
 before any design or code. Ask exactly ONE
 question per turn. On non-trivial decisions propose >=2 options and record the chosen one with
 its reason; mark unresolved points "OPEN QUESTION". When you present options or explain a

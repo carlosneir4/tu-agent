@@ -105,6 +105,14 @@ func TestAnalystPromptSeedsFromDesign(t *testing.T) {
 	}
 }
 
+func TestAnalystPromptReportsContradictions(t *testing.T) {
+	for _, want := range []string{"what does not match", "never pick a side silently"} {
+		if !strings.Contains(AnalystPrompt, want) {
+			t.Errorf("AnalystPrompt missing %q", want)
+		}
+	}
+}
+
 func TestAnalystPromptDemandsPlainLanguageAndExamples(t *testing.T) {
 	for _, want := range []string{"plain language", "concrete example"} {
 		if !strings.Contains(AnalystPrompt, want) {
