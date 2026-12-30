@@ -14,6 +14,7 @@ import (
 
 	"github.com/carlosneir4/tu-agent/internal/advise"
 	"github.com/carlosneir4/tu-agent/internal/crystallize"
+	"github.com/carlosneir4/tu-agent/internal/docsite"
 	"github.com/carlosneir4/tu-agent/internal/graph/extract"
 	"github.com/carlosneir4/tu-agent/internal/graph/query"
 	"github.com/carlosneir4/tu-agent/internal/memory"
@@ -1074,6 +1075,17 @@ func handleBridges(_ context.Context, _ *mcp.CallToolRequest, in bridgesInput) (
 	return nil, queryOutput{Result: out}, nil
 }
 
+// docsCheckInput holds the parameters for the docs_check tool (none today).
+type docsCheckInput struct{}
+
+func handleDocsCheck(ctx context.Context, _ *mcp.CallToolRequest, _ docsCheckInput) (*mcp.CallToolResult, queryOutput, error) {
+	report, err := docsite.Check(ctx, repoRoot())
+	if err != nil {
+		return nil, queryOutput{}, fmt.Errorf("docs_check: %w", err)
+	}
+	return nil, queryOutput{Result: report.Format()}, nil
+}
+
 // printMCPTools writes one tool name per line to w, derived from the real
 // registry so the --list output can never drift from the tools actually served.
 func printMCPTools(w io.Writer) {
@@ -1277,6 +1289,11 @@ func buildMCPServer() (*mcp.Server, []string) {
 		Name:        "advise",
 		Description: "Deterministic, evidence-based suggestions from telemetry insights and crystallize state (e.g. clusters ready to crystallize, repeated secret-guard blocks). Read-only diagnostic — does not persist dedup state; pairs with the SessionStart `advise --nudge` hook, which does.",
 	}, handleAdvise)
+
+	addTool(srv, &names, &mcp.Tool{
+		Name:        "docs_check",
+		Description: "List every mistake in the structure of the visual documentation source (docs/wiki/source), with the process, diagram and step of each one. Same text as 'tu-agent docs check'. Writes nothing.",
+	}, handleDocsCheck)
 
 	return srv, names
 }
