@@ -1,7 +1,7 @@
 # Continuar `tu-agent docs` en otro PC
 
-Estado del 30 de diciembre de 2026. La rama `wip/docs-site` tiene el código (dos commits) y, encima, un commit temporal con esta
-carpeta `handoff/`. Ese último commit **nunca se une a `main`**: el PR sale de `feat/docs-site`, que no lo lleva.
+Estado del 30 de diciembre de 2026. La rama `wip/docs-site` tiene el código (dos commits, hasta `4e834ad`) y, encima, commits temporales con
+esta carpeta `handoff/`. Los temporales **nunca se unen a `main`**: el PR sale de `feat/docs-site`, que no lo lleva.
 
 ## 1. Preparar el PC
 
@@ -19,7 +19,7 @@ ls .tu-agent/tdd .tu-agent/config.yaml ../wiki-demo 2>/dev/null
 cp -r handoff/tdd/docs-site-generator .tu-agent/tdd/   # plan, escenarios y estado
 mkdir -p ../wiki-demo && cp -r handoff/wiki-demo/tu-agent ../wiki-demo/
 cp -r handoff ../tu-agent-handoff                      # queda a mano al cambiar de rama
-git checkout -b feat/docs-site --no-track origin/wip/docs-site~1   # solo el código, sin handoff/
+git checkout -b feat/docs-site --no-track 4e834ad   # solo el código, sin handoff/
 go test -tags sqlite_fts5 ./internal/docsite/          # debe decir "ok"
 ```
 
@@ -28,6 +28,32 @@ go test -tags sqlite_fts5 ./internal/docsite/          # debe decir "ok"
 **Qué quiere Carlos** (español, frases sencillas, pronombres neutros): documentación visual de un repo, con diagramas de flujo,
 que cualquiera pueda abrir sin tu-agent. Tokens pagados una vez. Documentación generada en inglés. Diseño "Esencial" cerrado;
 prototipo en `wiki-demo/tu-agent/index.html`. La documentación de cada cambio o feature es otro producto, para más adelante.
+
+**Por qué lo quiere.** tu-agent nació para que la persona mantenga el control de lo que hace el modelo. Carlos siente que se queda
+atrás y que confía a ciegas en los cambios. Entiende mucho mejor los diagramas de flujo que el texto: "documentación buena, no texto
+y texto que nadie lee". La medida del éxito es que alguien entienda un proceso mirando, y vea en qué pasos decide una persona.
+
+**Antes de seguir, abre el prototipo** (`../wiki-demo/tu-agent/index.html`): es a lo que hay que llegar. Carlos lo vio y dijo
+"se ve bien". Su contenido está en `source.mjs` y sirve de ejemplo de tono y nivel de detalle para la skill de la parte 2.
+
+**Decisiones de diseño de Carlos**
+- Aspecto formal y profesional, estilo wiki, no blanco y negro: el color distingue los tipos de paso y las portadas de cada proceso.
+- Iconos de software, no de juegos. Letra del código pequeña.
+- Al pulsar un paso, un panel lateral bien ordenado: qué hace, quién más lo usa, pruebas que lo cubren, ejemplo si aplica y código
+  plegado. Le pareció plano cuando faltaban usos, pruebas y ejemplos. "Lo que viene después" sobra.
+- Menú lateral: los apartados se despliegan solo en el proceso elegido; al elegir otro se cierra el anterior.
+- Pruebas: solo mostrar si existen; nunca ejecutarlas.
+- Prefiere ver opciones visuales y elegir, antes que leer descripciones.
+
+**Lo aprendido con el piloto** (proceso TDD: 6 diagramas, 60 pasos, 66 citas, 31 pruebas)
+- Costó unos 41.000 tokens de salida. Hay que medirlo también con los otros procesos en la parte 3.
+- El grafo perdió algún uso en 8 de 12 funciones; por eso se combina con una búsqueda de texto.
+- "Ninguna prueba cubre esto" llegó a ser falso. Se dice que no se encontró una prueba directa, nunca que no hay pruebas.
+- Las flechas que cruzan pasos y las etiquetas cortadas fueron los fallos visuales más comunes: mira la página a 1366, 1440 y 1920.
+- El texto se escribió leyendo el código, no de memoria, y una regla demasiado optimista de "Who is in control" se quitó.
+
+**Más adelante, fuera de este plan:** documentación del antes y el después de cada cambio, que lee la del repo pero vive aparte;
+sin historial por ahora. Las maquetas de otro proyecto no están en esta rama: no hacen falta.
 
 **Plan aprobado, en 3 partes grandes, cada una con su PR:** 1) comando `tu-agent docs` (en curso); 2) skill `/tu-agent:docs`;
 3) prueba real con los otros 9 procesos de tu-agent midiendo tokens, y después un repo Java.

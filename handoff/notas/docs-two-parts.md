@@ -8,4 +8,4 @@ Pilot: Carlos suggested tu-agent itself.
 Why: readers of the docs are not tu-agent users; running suites is slow.
 Alternatives rejected: a viewer that needs `tu-agent docs serve`; a "tests that execute this line" count.
 Out of scope for now: history of change docs.
-Status: direction agreed, implementation not approved yet. Visual reference: C:/code/wiki-demo/esencial.html (Spanish mockup).
+Status: plan approved by Carlos on 2026-12-30; part 1 in progress. Visual reference: the tu-agent pilot in wiki-demo/tu-agent.
