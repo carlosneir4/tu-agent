@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "task": "tu-agent docs: deterministic repo documentation site",
+  "branch": "feat/docs-site",
+  "features": [
+    {
+      "name": "source-check",
+      "status": "pass"
+    },
+    {
+      "name": "code-citations",
+      "status": "pending"
+    },
+    {
+      "name": "out-of-date",
+      "status": "pending"
+    },
+    {
+      "name": "usage-and-tests",
+      "status": "pending"
+    },
+    {
+      "name": "source-links",
+      "status": "pending"
+    },
+    {
+      "name": "site-build",
+      "status": "pending"
+    }
+  ],
+  "complexity": "complex"
+}

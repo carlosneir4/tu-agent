@@ -1,0 +1,7 @@
+{
+  "feature": "code-citations",
+  "files": {
+    "internal/docsite/cite_test.go": "57932b2c01394f3a9f72f60600d26951ebe494129911a8603639a9538ad4292e",
+    "internal/docsite/resolve_test.go": "15129b988082948e864f7a9b57b1b9e93d52998f4b717086131d101a84740af5"
+  }
+}

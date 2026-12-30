@@ -1,0 +1,6 @@
+[decision/docs-site-generator-design] rev:1 2026-12-30
+Decision: build a deterministic `tu-agent docs` command (check, build, status, accept) in a new package internal/docsite, plus four MCP tools. Claude writes JSON process descriptions in docs/wiki/source; the binary validates them and builds a static site that opens without tu-agent.
+Why: documentation is read by people who do not have tu-agent; tokens are paid once; citations are checked against real code so the site cannot point to code that does not exist.
+Choices approved by Carlos: a citation whose text is gone blocks check and build; only `docs accept` refreshes fingerprints; the secret detector is strict with no override; usages found by text search carry a label; a foreign docs/wiki/index.html is never overwritten; new exported method Graph.TestedBy; official Lucide and Geist licenses are included.
+Alternatives rejected: serving the site from tu-agent (readers do not have it); generating text from the CLI with an API key (that harness is frozen); refreshing fingerprints on build (it would hide outdated steps).
+Scope: part 1 of 3. Part 2 is the /tu-agent:docs skill; part 3 is the real trial with the other tu-agent processes.
