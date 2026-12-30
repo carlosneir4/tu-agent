@@ -143,6 +143,20 @@ func (f *fixture) Write(path, content string) {
 	}
 }
 
+// Track writes a file and adds it to git, also when git ignores it.
+func (f *fixture) Track(path, content string) {
+	f.t.Helper()
+	f.Write(path, content)
+	f.Git("add", "-f", "--", path)
+}
+
+// StageAs adds an entry with this mode to git without looking at the disk. git
+// can then have a link on systems that do not allow links.
+func (f *fixture) StageAs(mode, objectID, path string) {
+	f.t.Helper()
+	f.Git("update-index", "--add", "--cacheinfo", mode+","+strings.TrimSpace(objectID)+","+path)
+}
+
 // Save writes Index and Checkout to the source folder.
 func (f *fixture) Save() {
 	f.t.Helper()

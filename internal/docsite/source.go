@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/carlosneir4/tu-agent/internal/codegen"
 )
 
 const (
@@ -388,10 +390,15 @@ func (o jsonObject) has(name string) bool {
 	return slices.ContainsFunc(o, func(m member) bool { return m.name == name })
 }
 
+// text returns "" for a value that the decoder does not accept: one that is not
+// a text, or that looks like a secret.
 func (o jsonObject) text(name string) string {
 	for _, m := range o {
 		if m.name == name {
 			s, _ := m.value.(string)
+			if codegen.ContentLikelySecret(s) {
+				return ""
+			}
 			return s
 		}
 	}
@@ -492,6 +499,11 @@ func (d *decoder) fill(dst reflect.Value, value any, at place) {
 		text, ok := value.(string)
 		if !ok {
 			d.wrongType(at, "a text")
+			return
+		}
+		if codegen.ContentLikelySecret(text) {
+			d.bad[at] = true
+			d.problems.add(at.location, "%s looks like it has a secret; remove it from the text", at.path)
 			return
 		}
 		dst.SetString(text)

@@ -1292,7 +1292,7 @@ func buildMCPServer() (*mcp.Server, []string) {
 
 	addTool(srv, &names, &mcp.Tool{
 		Name:        "docs_check",
-		Description: "List every mistake in the structure of the visual documentation source (docs/wiki/source), with the process, diagram and step of each one. Same text as 'tu-agent docs check'. Writes nothing.",
+		Description: "List every mistake in the visual documentation source (docs/wiki/source), with the process, diagram and step of each one. Checks the structure, compares the cited code and tests with the files that git tracks, and rejects probable secrets. Same text as 'tu-agent docs check'. Writes nothing.",
 	}, handleDocsCheck)
 
 	return srv, names

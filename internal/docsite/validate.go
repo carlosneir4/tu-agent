@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/carlosneir4/tu-agent/internal/codegen"
 )
 
 var (
@@ -55,8 +57,9 @@ func oneLine(text string) string {
 	}, text)
 }
 
-// Check lists the mistakes in the documentation source of the repo at root.
-// Its error means that the source could not be read, not that it has mistakes.
+// Check lists the mistakes in the documentation source of the repo at root, and
+// where it does not match the code. Its error means that the check could not
+// run, not that the source has mistakes.
 func Check(ctx context.Context, root string) (*CheckReport, error) {
 	if err := requireWorkTree(ctx, root); err != nil {
 		return nil, fmt.Errorf("docsite.Check: %w", err)
@@ -69,11 +72,52 @@ func Check(ctx context.Context, root string) (*CheckReport, error) {
 	if err != nil {
 		return nil, fmt.Errorf("docsite.Check: %w", err)
 	}
-	return &CheckReport{Problems: checkSource(src, icons)}, nil
+	files, err := openRepoFiles(ctx, root)
+	if err != nil {
+		return nil, fmt.Errorf("docsite.Check: %w", err)
+	}
+	problems := checkSource(src, icons, files)
+	if err := files.close(); err != nil {
+		return nil, fmt.Errorf("docsite.Check: %w", err)
+	}
+	return &CheckReport{Problems: hideSecrets(problems)}, nil
 }
 
-func checkSource(src *source, icons map[string]string) []Problem {
-	c := &checker{source: src, icons: icons, problemList: src.indexProblems}
+// hideSecrets is the last step of every report. The decoder already removes
+// secret values, but ids, field names and file names can still reach a problem.
+func hideSecrets(problems []Problem) []Problem {
+	hidden := make([]Problem, 0, len(problems))
+	for _, p := range problems {
+		if showsSecret(p.Location) {
+			p.Location = hiddenLocation(p.Location)
+		}
+		if showsSecret(p.Message) {
+			p.Message = "a name or a value here looks like a secret, so it is not shown"
+		}
+		hidden = append(hidden, p)
+	}
+	return hidden
+}
+
+// showsSecret also looks at the text without backslashes, because a quoted
+// value has them and the detector would not see the secret.
+func showsSecret(text string) bool {
+	return codegen.ContentLikelySecret(text) ||
+		codegen.ContentLikelySecret(strings.ReplaceAll(text, `\`, ""))
+}
+
+// hiddenLocation keeps the process id when it is not part of the secret.
+func hiddenLocation(location string) string {
+	const hidden = "(hidden)"
+	processID, _, inside := strings.Cut(location, "/")
+	if !inside || showsSecret(processID) {
+		return hidden
+	}
+	return processID + "/" + hidden
+}
+
+func checkSource(src *source, icons map[string]string, files *repoFiles) []Problem {
+	c := &checker{source: src, icons: icons, files: files, problemList: src.indexProblems}
 	c.actorsLost = c.bad.anyHas(place{indexFile, "actors"}, len(src.index.Actors), "id")
 	for _, a := range src.index.Actors {
 		c.actors = append(c.actors, a.ID)
@@ -176,6 +220,7 @@ type checker struct {
 	*source
 	problemList
 	icons      map[string]string
+	files      *repoFiles
 	actors     []string
 	actorsLost bool
 }
@@ -463,6 +508,12 @@ func (c *checker) checkStep(at place, s *step) {
 		if e.Tone != "" {
 			c.oneOf(at.field("tone"), e.Tone, tones)
 		}
+	}
+	for i, cited := range s.Citations {
+		c.checkCitation(at.field("citations").item(i), cited)
+	}
+	for i, test := range s.Tests {
+		c.checkTest(at.field("tests").item(i), test)
 	}
 }
 
